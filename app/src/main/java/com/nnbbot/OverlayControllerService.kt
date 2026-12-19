@@ -22,6 +22,11 @@ class OverlayControllerService : Service() {
     private var wm: WindowManager? = null
     private var panel: View? = null
     private var params: WindowManager.LayoutParams? = null
+    private var playButton: Button? = null
+    private val runtimePrefs by lazy { getSharedPreferences("runtime", MODE_PRIVATE) }
+    private val runtimeListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "capture_active" || key == "capture_paused") refreshPlayButton()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -40,6 +45,7 @@ class OverlayControllerService : Service() {
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(402, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else startForeground(402, notification)
+        runtimePrefs.registerOnSharedPreferenceChangeListener(runtimeListener)
         if (android.provider.Settings.canDrawOverlays(this)) attachPanel()
     }
 
@@ -61,8 +67,8 @@ class OverlayControllerService : Service() {
             setOnTouchListener(DragListener())
         }
         row.addView(drag)
-        fun addButton(label: String, click: () -> Unit) {
-            row.addView(Button(this).apply {
+        fun addButton(label: String, click: () -> Unit): Button {
+            val button = Button(this).apply {
                 text = label
                 textSize = 12f
                 isAllCaps = false
@@ -70,9 +76,11 @@ class OverlayControllerService : Service() {
                 minHeight = 44
                 setPadding(3, 0, 3, 0)
                 setOnClickListener { click() }
-            })
+            }
+            row.addView(button)
+            return button
         }
-        addButton("▶") {
+        playButton = addButton("▶") {
             val prefs = getSharedPreferences("runtime", MODE_PRIVATE)
             if (!prefs.getBoolean("capture_active", false)) {
                 startActivity(Intent(this, MainActivity::class.java).apply {
@@ -83,6 +91,7 @@ class OverlayControllerService : Service() {
                 val paused = !prefs.getBoolean("capture_paused", false)
                 startService(Intent(this, CaptureService::class.java).setAction(if (paused) CaptureService.PAUSE else CaptureService.RESUME))
             }
+            refreshPlayButton()
         }
         addButton("■") {
             startService(Intent(this, CaptureService::class.java).setAction(CaptureService.STOP))
@@ -101,6 +110,12 @@ class OverlayControllerService : Service() {
         try { wm?.addView(row, params); panel = row } catch (t: Throwable) {
             DiagnosticStore.event("overlay_attach_failed", mapOf("error" to t.javaClass.simpleName))
         }
+    }
+
+    private fun refreshPlayButton() {
+        val active = runtimePrefs.getBoolean("capture_active", false)
+        val paused = runtimePrefs.getBoolean("capture_paused", false)
+        playButton?.text = if (active && !paused) "Ⅱ" else "▶"
     }
 
     private inner class DragListener : View.OnTouchListener {
@@ -125,6 +140,7 @@ class OverlayControllerService : Service() {
     }
 
     override fun onDestroy() {
+        runtimePrefs.unregisterOnSharedPreferenceChangeListener(runtimeListener)
         try { if (panel != null) wm?.removeView(panel) } catch (_: Throwable) {}
         panel = null
         stopForeground(STOP_FOREGROUND_REMOVE)

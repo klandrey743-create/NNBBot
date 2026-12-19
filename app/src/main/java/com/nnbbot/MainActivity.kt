@@ -55,6 +55,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (!::updateStatus.isInitialized) return
+        refresh()
         if (awaitingInstallPermission && AppUpdater.canInstallFromThisApp(this)) {
             awaitingInstallPermission = false
             installPreparedUpdate()

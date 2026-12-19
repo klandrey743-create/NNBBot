@@ -14,6 +14,17 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 
 object DiagnosticExporter {
+    internal fun mapStateReportFields(session: File): Map<String, Any> {
+        val image = File(session, "frames/bot_map/map_state.png")
+        val exists = image.isFile
+        return mapOf(
+            "bot_map_state_image_present" to exists,
+            "bot_map_state_image" to if (exists) "frames/bot_map/map_state.png" else "",
+            "map_registration_status" to "FIXED_VIEWPORT_ONLY_AUTO_ZOOM_NOT_REGISTERED",
+            "map_registration_note" to "map_state.png is a cumulative fixed-viewport snapshot, not a globally registered dungeon map; V cells use an unverified brightness heuristic."
+        )
+    }
+
     @Synchronized fun export(context: Context): File? {
         return try {
             val root = File(context.filesDir, "diagnostics")
@@ -63,6 +74,7 @@ object DiagnosticExporter {
             val botMapRenderCount = session.resolve("frames/bot_map").listFiles()
                 ?.count { it.isFile && it.extension.equals("jpg", ignoreCase = true) } ?: 0
             val captureComplete = summary?.optBoolean("capture_complete", false) ?: false
+            val mapStateFields = mapStateReportFields(session)
             val warnings = JSONArray()
             if (frameCount == 0) warnings.put("No screen frames were saved.")
             if (summary == null) warnings.put("Capture summary is missing; the session may not have stopped cleanly.")
@@ -77,9 +89,12 @@ object DiagnosticExporter {
                 .put("frame_count_retained", frameCount)
                 .put("minimap_crop_count", minimapCropCount)
                 .put("bot_map_render_count", botMapRenderCount)
-                .put("frame_artifact_alignment", "same frame filename stem across frames/original, frames/minimap and frames/bot_map")
-                .put("map_registration_status", "NOT_IMPLEMENTED_AUTO_ZOOM_AND_FRAME_ALIGNMENT")
-                .put("map_registration_note", "bot_map images are per-frame detection overlays, not yet a globally stitched dungeon map")
+                .put("frame_artifact_alignment", "per-frame files share a filename stem; map_state.png is a session-level fixed-viewport snapshot")
+                .put("bot_map_state_image_present", mapStateFields["bot_map_state_image_present"])
+                .put("bot_map_state_image", mapStateFields["bot_map_state_image"])
+                .put("map_registration_status", mapStateFields["map_registration_status"])
+                .put("map_registration_note", mapStateFields["map_registration_note"])
+                .put("visible_mask_semantics", "BRIGHTNESS_HEURISTIC_UNVERIFIED")
                 .put("minimap_roi_reference", JSONObject()
                     .put("screen_width_px", 1220).put("screen_height_px", 2712)
                     .put("left_px", 0).put("top_px", 1930).put("width_px", 315).put("height_px", 330))

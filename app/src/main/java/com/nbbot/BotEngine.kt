@@ -67,6 +67,7 @@ class BotEngine {
  */
 class ExplorationMap(private val gridSize: Int = MinimapGeometryExtractor.GRID_SIZE) {
     private val hits = IntArray(gridSize * gridSize)
+    private val visibleNow = BooleanArray(gridSize * gridSize)
     private var observations = 0
     private var totalCandidateHits = 0
     val observationCount: Int get() = observations
@@ -84,22 +85,43 @@ class ExplorationMap(private val gridSize: Int = MinimapGeometryExtractor.GRID_S
         if (geometry["status"] != "geometry_candidate_extracted") return 0
         val sourceRows = geometry["explored_mask_rows"] as? List<*> ?: return 0
         if (sourceRows.isEmpty()) return 0
-        val sourceHeight = sourceRows.size
-        val sourceWidth = (sourceRows.firstOrNull() as? String)?.length ?: return 0
-        if (sourceWidth == 0 || sourceRows.any { (it as? String)?.length != sourceWidth }) return 0
+        val exploredRows = sourceRows.map { it as? String ?: return 0 }
+        val sourceHeight = exploredRows.size
+        val sourceWidth = exploredRows.first().length
+        if (sourceWidth == 0 || exploredRows.any { row ->
+            row.length != sourceWidth || row.any { it != '0' && it != '1' }
+        }) return 0
+
+        val rawVisibleRows = geometry["visible_mask_rows"] as? List<*>
+        val visibleRows = if (rawVisibleRows == null) {
+            List(sourceHeight) { "0".repeat(sourceWidth) }
+        } else {
+            if (rawVisibleRows.size != sourceHeight) return 0
+            rawVisibleRows.map { it as? String ?: return 0 }
+        }
+        if (visibleRows.any { row ->
+            row.length != sourceWidth || row.any { it != '0' && it != '1' }
+        }) return 0
+        for (y in 0 until sourceHeight) {
+            for (x in 0 until sourceWidth) {
+                if (visibleRows[y][x] == '1' && exploredRows[y][x] != '1') return 0
+            }
+        }
 
         observations++
+        visibleNow.fill(false)
         var newCells = 0
         for (sourceY in 0 until sourceHeight) {
-            val line = sourceRows[sourceY] as String
             for (sourceX in 0 until sourceWidth) {
-                if (line[sourceX] != '1') continue
                 val targetX = (sourceX * gridSize / sourceWidth).coerceIn(0, gridSize - 1)
                 val targetY = (sourceY * gridSize / sourceHeight).coerceIn(0, gridSize - 1)
                 val index = targetY * gridSize + targetX
-                if (hits[index] == 0) newCells++
-                hits[index] = (hits[index] + 1).coerceAtMost(100_000)
-                totalCandidateHits++
+                if (exploredRows[sourceY][sourceX] == '1') {
+                    if (hits[index] == 0) newCells++
+                    hits[index] = (hits[index] + 1).coerceAtMost(100_000)
+                    totalCandidateHits++
+                    if (visibleRows[sourceY][sourceX] == '1') visibleNow[index] = true
+                }
             }
         }
         return newCells
@@ -113,18 +135,32 @@ class ExplorationMap(private val gridSize: Int = MinimapGeometryExtractor.GRID_S
                 for (x in 0 until gridSize) append(if (hits[y * gridSize + x] > 0) '1' else '0')
             }
         }
+        val states = (0 until gridSize).map { y ->
+            buildString(gridSize) {
+                for (x in 0 until gridSize) {
+                    val index = y * gridSize + x
+                    append(when {
+                        visibleNow[index] -> 'V'
+                        hits[index] > 0 -> 'E'
+                        else -> 'U'
+                    })
+                }
+            }
+        }
         return mapOf(
-            "kind" to "persistent_minimap_geometry_candidate",
+            "kind" to "fixed_viewport_semantic_minimap",
             "coordinate_space" to "normalized_minimap_viewport",
             "world_map_ready" to false,
             "registration_status" to "FIXED_VIEWPORT_ONLY_AUTO_ZOOM_NOT_REGISTERED",
-            "merge_policy" to "union_of_candidate_cells_in_same_minimap_roi",
-            "semantic_result" to "UNVERIFIED",
+            "merge_policy" to "UNION_EXPLORED_LATEST_CONFIRMED_VISIBLE_LAYER",
+            "semantic_result" to "BRIGHTNESS_HEURISTIC_UNVERIFIED",
             "grid_size" to gridSize,
             "observations" to observations,
             "occupied_cells" to occupied,
+            "visible_cells" to visibleNow.count { it },
             "total_candidate_hits" to totalCandidateHits,
-            "mask_rows" to rows
+            "mask_rows" to rows,
+            "state_rows" to states
         )
     }
 }

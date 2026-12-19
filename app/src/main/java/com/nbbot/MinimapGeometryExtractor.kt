@@ -15,10 +15,11 @@ import org.opencv.imgproc.Imgproc
  */
 object MinimapGeometryExtractor {
     const val GRID_SIZE = 48
-    private const val VIEW_LEFT = 28
-    private const val VIEW_TOP = 42
-    private const val VIEW_RIGHT_MARGIN = 28
-    private const val VIEW_BOTTOM_MARGIN = 30
+    // The caller now supplies an already-cropped playfield ROI. Do not crop it again.
+    private const val VIEW_LEFT = 0
+    private const val VIEW_TOP = 0
+    private const val VIEW_RIGHT_MARGIN = 0
+    private const val VIEW_BOTTOM_MARGIN = 0
     private const val MIN_CONTOUR_AREA = 8.0
 
     fun extract(minimapHsv: Mat): Map<String, Any?> {
@@ -123,6 +124,9 @@ object MinimapGeometryExtractor {
             }
             val visibleRows = MinimapSemanticClassifier.visibleMaskRows(rows, brightRatios)
 
+            // Independent diagnostic layer only. It never modifies the geometry or visibility masks.
+            val hatching = HatchingCandidateDetector.detect(value, filled)
+
             val labels = Mat()
             val stats = Mat()
             val centroids = Mat()
@@ -161,7 +165,7 @@ object MinimapGeometryExtractor {
             val brightPixels = Core.countNonZero(brightOnCandidate)
             return mapOf(
                 "status" to "geometry_candidate_extracted",
-                "algorithm" to "gold_outline_contour_fill_with_brightness_v3",
+                "algorithm" to "gold_outline_contour_fill_with_brightness_inner_roi_v4",
                 "semantic_result" to "BRIGHTNESS_HEURISTIC_UNVERIFIED",
                 "coordinate_space" to "normalized_minimap_viewport",
                 "viewport_roi_in_minimap_crop" to listOf(VIEW_LEFT, VIEW_TOP, width, height),
@@ -178,7 +182,7 @@ object MinimapGeometryExtractor {
                 "bright_candidate_fraction" to if (candidatePixels == 0) 0.0
                     else brightPixels.toDouble() / candidatePixels,
                 "registration_status" to "FIXED_VIEWPORT_ONLY_AUTO_ZOOM_NOT_REGISTERED"
-            )
+            ) + hatching
         } finally {
             viewport.release()
             rawOutline.release()

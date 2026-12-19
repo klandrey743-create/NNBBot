@@ -20,8 +20,8 @@ object DiagnosticExporter {
         return mapOf(
             "bot_map_state_image_present" to exists,
             "bot_map_state_image" to if (exists) "frames/bot_map/map_state.png" else "",
-            "map_registration_status" to "FIXED_VIEWPORT_ONLY_AUTO_ZOOM_NOT_REGISTERED",
-            "map_registration_note" to "map_state.png is a cumulative fixed-viewport snapshot, not a globally registered dungeon map; V cells use an unverified brightness heuristic."
+            "map_registration_status" to "NO_CROSS_FRAME_REGISTRATION_LATEST_FRAME_ONLY",
+            "map_registration_note" to "map_state.png shows only the latest confirmed minimap frame. Frames are not merged because minimap zoom and position change without registration; amber cells are unverified geometry candidates, not proven walkable floor, and V cells use an unverified brightness heuristic."
         )
     }
 
@@ -89,7 +89,7 @@ object DiagnosticExporter {
                 .put("frame_count_retained", frameCount)
                 .put("minimap_crop_count", minimapCropCount)
                 .put("bot_map_render_count", botMapRenderCount)
-                .put("frame_artifact_alignment", "per-frame files share a filename stem; map_state.png is a session-level fixed-viewport snapshot")
+                .put("frame_artifact_alignment", "per-frame files share a filename stem; map_state.png is a session-level latest-confirmed-frame snapshot")
                 .put("bot_map_state_image_present", mapStateFields["bot_map_state_image_present"])
                 .put("bot_map_state_image", mapStateFields["bot_map_state_image"])
                 .put("map_registration_status", mapStateFields["map_registration_status"])

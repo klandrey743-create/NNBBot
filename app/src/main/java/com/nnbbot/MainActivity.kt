@@ -28,13 +28,15 @@ class MainActivity : Activity() {
     private lateinit var repo: EditText
     private lateinit var token: EditText
 
-    private val projectionResult = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == RESULT_OK && result.data != null) {
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PROJECTION_REQUEST) return
+        if (resultCode == RESULT_OK && data != null) {
             ContextCompat.startForegroundService(this, Intent(this, OverlayControllerService::class.java))
             val service = Intent(this, CaptureService::class.java).apply {
                 action = CaptureService.START
-                putExtra(CaptureService.RESULT_CODE, result.resultCode)
-                putExtra(CaptureService.RESULT_DATA, result.data)
+                putExtra(CaptureService.RESULT_CODE, resultCode)
+                putExtra(CaptureService.RESULT_DATA, data)
             }
             ContextCompat.startForegroundService(this, service)
             DiagnosticStore.event("projection_consent_granted")
@@ -146,7 +148,7 @@ class MainActivity : Activity() {
             return
         }
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        projectionResult.launch(manager.createScreenCaptureIntent())
+        startActivityForResult(manager.createScreenCaptureIntent(), PROJECTION_REQUEST)
     }
 
     private fun isAccessibilityEnabled(): Boolean {

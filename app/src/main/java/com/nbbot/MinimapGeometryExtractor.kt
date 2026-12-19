@@ -124,6 +124,9 @@ object MinimapGeometryExtractor {
             }
             val visibleRows = MinimapSemanticClassifier.visibleMaskRows(rows, brightRatios)
 
+            // Independent diagnostic layer only. It never modifies the geometry or visibility masks.
+            val hatching = HatchingCandidateDetector.detect(value, filled)
+
             val labels = Mat()
             val stats = Mat()
             val centroids = Mat()
@@ -179,7 +182,7 @@ object MinimapGeometryExtractor {
                 "bright_candidate_fraction" to if (candidatePixels == 0) 0.0
                     else brightPixels.toDouble() / candidatePixels,
                 "registration_status" to "FIXED_VIEWPORT_ONLY_AUTO_ZOOM_NOT_REGISTERED"
-            )
+            ) + hatching
         } finally {
             viewport.release()
             rawOutline.release()

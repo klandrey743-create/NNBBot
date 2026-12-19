@@ -190,30 +190,58 @@ object DiagnosticVisualizer {
 
     private fun drawDetections(bitmap: Bitmap, analysis: Map<String, Any?>) {
         val canvas = Canvas(bitmap)
-        drawGeometryMask(canvas, bitmap, analysis["geometry"])
+        drawGeometryMask(canvas, bitmap, analysis)
+        drawHatchingMask(canvas, bitmap, analysis)
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f }
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         drawComponents(canvas, bitmap, analysis["red_components"], Color.RED, stroke, fill)
         drawComponents(canvas, bitmap, analysis["cyan_components"], Color.CYAN, stroke, fill)
         drawComponents(canvas, bitmap, analysis["yellow_components"], Color.YELLOW, stroke, fill)
         val banner = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(190, 0, 0, 0) }
-        val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 10f }
+        val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 8f }
         canvas.drawRect(0f, 0f, bitmap.width.toFloat(), 19f, banner)
-        canvas.drawText("GEOMETRY + BRIGHTNESS VISIBILITY HEURISTIC", 4f, 13f, label)
+        canvas.drawText("GREEN=GEOMETRY CANDIDATE | AMBER=HATCHING (NOT BLOCKED)", 4f, 13f, label)
     }
 
-    private fun drawGeometryMask(canvas: Canvas, bitmap: Bitmap, raw: Any?) {
-        val geometry = raw as? Map<*, *> ?: return
-        val rows = geometry["explored_mask_rows"] as? List<*> ?: return
+    private fun drawGeometryMask(canvas: Canvas, bitmap: Bitmap, analysis: Map<String, Any?>) {
+        val geometry = analysis["geometry"] as? Map<*, *> ?: return
+        drawGridMask(
+            canvas, bitmap, geometry["explored_mask_rows"], geometry, analysis,
+            Color.argb(72, 30, 220, 110)
+        )
+    }
+
+    private fun drawHatchingMask(canvas: Canvas, bitmap: Bitmap, analysis: Map<String, Any?>) {
+        val geometry = analysis["geometry"] as? Map<*, *> ?: return
+        drawGridMask(
+            canvas, bitmap, geometry["hatching_candidate_mask_rows"], geometry, analysis,
+            Color.argb(170, 255, 178, 35)
+        )
+    }
+
+    /** Grid coordinates are relative to the inner playfield ROI, not the outer minimap crop. */
+    private fun drawGridMask(
+        canvas: Canvas,
+        bitmap: Bitmap,
+        rawRows: Any?,
+        geometry: Map<*, *>,
+        analysis: Map<String, Any?>,
+        color: Int
+    ) {
+        val rows = rawRows as? List<*> ?: return
         val grid = (geometry["grid_size"] as? Number)?.toInt() ?: return
         if (grid <= 0 || rows.size != grid) return
         val viewport = geometry["viewport_roi_in_minimap_crop"] as? List<*> ?: return
         if (viewport.size != 4) return
-        val left = (viewport[0] as? Number)?.toFloat() ?: return
-        val top = (viewport[1] as? Number)?.toFloat() ?: return
+        val content = analysis["content_roi_in_minimap_crop"] as? List<*> ?: listOf(0, 0, 0, 0)
+        if (content.size != 4) return
+        val left = ((viewport[0] as? Number)?.toFloat() ?: return) +
+            ((content[0] as? Number)?.toFloat() ?: 0f)
+        val top = ((viewport[1] as? Number)?.toFloat() ?: return) +
+            ((content[1] as? Number)?.toFloat() ?: 0f)
         val width = (viewport[2] as? Number)?.toFloat() ?: return
         val height = (viewport[3] as? Number)?.toFloat() ?: return
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(72, 30, 220, 110) }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
         val cellWidth = width / grid
         val cellHeight = height / grid
         rows.forEachIndexed { y, rawLine ->

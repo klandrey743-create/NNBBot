@@ -43,7 +43,7 @@ jobs:
 
   build-apk:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    name: Release APK (manual run after user approval)
+    name: Signed production release APK (manual run after user approval)
     needs: quality
     runs-on: ubuntu-latest
     permissions:
@@ -67,18 +67,7 @@ jobs:
       - name: Install Android SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Assemble debug APK for CI verification
-        run: gradle --no-daemon assembleDebug
-
-      - name: Upload debug APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: NNBBot-development-apk
-          path: app/build/outputs/apk/debug/*.apk
-          retention-days: 14
-
       - name: Decode permanent signing key
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           ANDROID_SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
         run: |
@@ -116,23 +105,29 @@ jobs:
           PY
 
       - name: Assemble permanently signed release APK
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         run: gradle --no-daemon assembleRelease
 
       - name: Verify release APK signature
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         run: "$ANDROID_HOME/build-tools/36.0.0/apksigner verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk"
 
+      - name: Verify package identity and upgrade version
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          BADGING=$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK")
+          echo "$BADGING" | grep -F "package: name='com.nbbot.debug'" >/dev/null
+          VERSION_CODE=$(printf '%s\n' "$BADGING" | sed -n "s/^package:.*versionCode='\\([0-9][0-9]*\\)'.*/\\1/p")
+          test -n "$VERSION_CODE" || { echo "::error::Could not read APK versionCode."; exit 1; }
+          test "$VERSION_CODE" -gt 20401 || { echo "::error::APK versionCode must exceed the currently published 20401."; exit 1; }
+          echo "Verified package com.nbbot.debug, versionCode=$VERSION_CODE (> 20401)."
+
       - name: Remove signing key from runner
-        if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        if: always()
         run: rm -f "$RUNNER_TEMP/nnbbot-release.jks" "$RUNNER_TEMP/android-signing-bundle.json"
 
       - name: Prepare release APK
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         run: cp app/build/outputs/apk/release/app-release.apk NNBBot.apk
 
       - name: Generate update manifest
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         env:
           RUN_NUMBER: ${{ github.run_number }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -160,7 +155,6 @@ jobs:
           PY
 
       - name: Upload signed release APK artifact
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@v4
         with:
           name: NNBBot-signed-release-apk
@@ -170,7 +164,6 @@ jobs:
           retention-days: 14
 
       - name: Publish APK and update manifest to GitHub Releases
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}-${{ github.run_attempt }}

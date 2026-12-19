@@ -105,7 +105,7 @@ class MainActivity : Activity() {
         body.addView(button("Остановить сессию") {
             startService(Intent(this, CaptureService::class.java).setAction(CaptureService.STOP))
         })
-        body.addView(button("Создать диагностический ZIP") { createDiagnosticZip() })
+        body.addView(button("Создать папку диагностики") { createDiagnosticFolder() })
         body.addView(TextView(this).apply {
             text = "Автоматическая отправка в приватный GitHub-репозиторий"
             textSize = 18f
@@ -145,40 +145,26 @@ class MainActivity : Activity() {
     }
 
 
-    private fun createDiagnosticZip() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
-            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), DOWNLOAD_PERMISSION_REQUEST)
-            status.text = "Разреши доступ к файлам, чтобы сохранить ZIP в Download."
-            return
-        }
-        status.text = "Создаю диагностический ZIP и сохраняю в Download..."
+    private fun createDiagnosticFolder() {
+        status.text = "Готовлю папку диагностической сессии..."
         Thread {
-            val archive = DiagnosticExporter.export(this)
+            val sessionDirectory = DiagnosticExporter.export(this)
             var uploadMessage: String? = null
-            if (archive != null && UploadConfigStore.isConfigured(this)) {
-                uploadMessage = if (GitHubUploader.upload(this, archive)) {
-                    "Читаемые логи отправлены в приватный GitHub."
+            if (sessionDirectory != null && UploadConfigStore.isConfigured(this)) {
+                uploadMessage = if (GitHubUploader.upload(this, sessionDirectory)) {
+                    "Все файлы сессии отправлены в приватный GitHub."
                 } else {
-                    "ZIP сохранён локально, но отправка в GitHub не удалась. Проверь подключение."
+                    "Папка сохранена локально, но отправка в GitHub не удалась. Проверь подключение."
                 }
             }
             runOnUiThread {
                 status.text = when {
-                    archive == null -> "Не удалось сохранить ZIP в Download. Проверь разрешения и журнал."
-                    uploadMessage != null -> "Архив сохранён: Download/" + archive.name + "\\n" + uploadMessage.orEmpty()
-                    else -> "Архив сохранён: Download/" + archive.name
+                    sessionDirectory == null -> "Не удалось подготовить папку диагностики. Проверь журнал."
+                    uploadMessage != null -> "Папка сессии: ${sessionDirectory.absolutePath}\n$uploadMessage"
+                    else -> "Папка сессии сохранена: ${sessionDirectory.absolutePath}\nGitHub не настроен: загружу данные после настройки подключения."
                 }
             }
         }.start()
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == DOWNLOAD_PERMISSION_REQUEST) {
-            if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) createDiagnosticZip()
-            else status.text = "Без разрешения Android не может сохранить ZIP в Download."
-        }
     }
 
     private fun checkForUpdates() {
@@ -275,7 +261,7 @@ class MainActivity : Activity() {
             "RECOVERING" -> "Захват завис: NNBBot пытается восстановить поток кадров"
             "PROJECTION_STOPPED" -> "Захват остановлен Android (возможна другая запись экрана или системное событие)"
             "COMPLETE" -> "Захват завершён: полнота по кадрам подтверждена"
-            "INCOMPLETE" -> "Захват завершён: запись неполная, проверь диагностический ZIP"
+            "INCOMPLETE" -> "Захват завершён: запись неполная, проверь папку диагностики"
             "START_FAILED" -> "Ошибка запуска захвата"
             "SERVICE_STOPPED" -> "Сервис захвата неожиданно остановился"
             else -> "Захват: не запущен"
@@ -293,6 +279,5 @@ class MainActivity : Activity() {
     companion object {
         const val ACTION_START_CAPTURE = "com.nnbbot.action.START_CAPTURE"
         private const val PROJECTION_REQUEST = 42
-        private const val DOWNLOAD_PERMISSION_REQUEST = 43
     }
 }

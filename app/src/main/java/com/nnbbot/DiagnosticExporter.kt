@@ -1,25 +1,17 @@
 package com.nbbot
 
-import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
-import java.io.IOException
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 
 object DiagnosticExporter {
     @Synchronized fun export(context: Context): File? {
@@ -95,60 +87,15 @@ object DiagnosticExporter {
                 .put("capture_complete", captureComplete)
                 .put("capture_summary", summary ?: JSONObject())
                 .put("warnings", warnings)
-                .put("archive_ready", true)
+                .put("session_ready", true)
                 .toString(2))
-            val zip = File(root, "${session.name}.zip")
-            ZipOutputStream(BufferedOutputStream(FileOutputStream(zip))).use { out ->
-                session.walkTopDown().filter { it.isFile }.forEach { file ->
-                    out.putNextEntry(ZipEntry(file.relativeTo(session).path.replace(File.separatorChar, '/')))
-                    FileInputStream(file).use { it.copyTo(out) }
-                    out.closeEntry()
-                }
-            }
-            if (zip.exists() && zip.length() > 0) {
-                copyToDownloads(context, zip)
-                zip
-            } else null
+            session
         } catch (t: Throwable) {
             DiagnosticStore.event("diagnostic_export_failed", mapOf("error" to t.javaClass.simpleName))
             null
         }
     }
 
-
-    private fun copyToDownloads(context: Context, source: File): String {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, source.name)
-                put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                ?: throw IOException("Android не создал файл в Download.")
-            try {
-                context.contentResolver.openOutputStream(uri, "w")?.use { output ->
-                    FileInputStream(source).use { it.copyTo(output) }
-                } ?: throw IOException("Не удалось записать ZIP в Download.")
-                context.contentResolver.update(uri, ContentValues().apply {
-                    put(MediaStore.MediaColumns.IS_PENDING, 0)
-                }, null, null)
-                return "Download/" + source.name
-            } catch (error: Throwable) {
-                context.contentResolver.delete(uri, null, null)
-                throw error
-            }
-        }
-        if (context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            throw SecurityException("Для сохранения в Download на Android 8–9 нужно разрешение на файлы.")
-        }
-        @Suppress("DEPRECATION")
-        val directory = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        if (!directory.exists() && !directory.mkdirs()) throw IOException("Не удалось создать папку Download.")
-        val destination = File(directory, source.name)
-        FileInputStream(source).use { input -> FileOutputStream(destination).use { input.copyTo(it) } }
-        return "Download/" + source.name
-    }
 
     private fun createAnalysisOverview(session: File) {
         val frames = File(session, "frames/original").listFiles()

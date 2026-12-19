@@ -205,10 +205,10 @@ class CaptureService : Service() {
             releaseResources()
             // Do not re-export the previous successful session if startup failed
             // before this attempt created its own diagnostic session.
-            val archive = if (DiagnosticStore.currentDirectory() != null) {
+            val sessionDirectory = if (DiagnosticStore.currentDirectory() != null) {
                 DiagnosticExporter.export(this)
             } else null
-            if (archive != null && UploadConfigStore.isConfigured(this)) enqueueUpload(archive)
+            if (sessionDirectory != null && UploadConfigStore.isConfigured(this)) enqueueUpload(sessionDirectory)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -485,20 +485,20 @@ class CaptureService : Service() {
         releaseResources()
 
         if (finalize) {
-            val archive = DiagnosticExporter.export(this)
-            if (archive != null && UploadConfigStore.isConfigured(this)) enqueueUpload(archive)
+            val sessionDirectory = DiagnosticExporter.export(this)
+            if (sessionDirectory != null && UploadConfigStore.isConfigured(this)) enqueueUpload(sessionDirectory)
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
-    private fun enqueueUpload(archive: java.io.File) {
+    private fun enqueueUpload(sessionDirectory: java.io.File) {
         val request = OneTimeWorkRequestBuilder<DiagnosticsUploadWorker>()
-            .setInputData(workDataOf(DiagnosticsUploadWorker.KEY_ARCHIVE to archive.absolutePath))
+            .setInputData(workDataOf(DiagnosticsUploadWorker.KEY_SESSION_DIRECTORY to sessionDirectory.absolutePath))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
             .build()
         WorkManager.getInstance(this).enqueueUniqueWork(
-            "nnbbot-upload-${archive.name}", ExistingWorkPolicy.KEEP, request
+            "nnbbot-upload-${sessionDirectory.name}", ExistingWorkPolicy.KEEP, request
         )
     }
 

@@ -6,7 +6,7 @@ Convert the game's minimap into a machine-readable geometry candidate and keep a
 
 ## Calibrated crop
 
-The reviewed gameplay recording is 1220×2712. The current crop is x=0, y=1930, width=315, height=330. The inner geometry viewport excludes most of the minimap frame and compass: x=18, y=36, width=279, height=270 within that crop.
+The reviewed gameplay recording is 1220×2712. The current crop is x=0, y=1930, width=315, height=330. The inner geometry viewport excludes most of the minimap frame and compass: x=28, y=42, width=259, height=258 within that crop.
 
 Coordinates are normalized to this inner viewport. The crop calibration is tied to the reviewed device resolution and must be rechecked on devices with different screen aspect ratios or game UI scaling.
 
@@ -14,10 +14,10 @@ Coordinates are normalized to this inner viewport. The crop calibration is tied 
 
 MinimapGeometryExtractor:
 1. receives the HSV minimap crop after structural presence detection;
-2. selects a broad warm floor-colour range;
-3. uses local density and morphology to suppress isolated decorative pixels;
+2. selects the gold room/corridor outline palette;
+3. closes small outline gaps with morphology and fills the external contours;
 4. downsamples the candidate region to a 48×48 mask;
-5. records candidate bounds, component count and the fraction of bright pixels inside candidate geometry;
+5. records candidate bounds, accepted contour count, connected components and the fraction of bright pixels inside candidate geometry;
 6. writes the mask into diagnostic JSON and paints it as a translucent overlay on the original minimap.
 
 The mask field is named explored_mask_rows for compatibility with the persistent memory layer, but its semantics remain UNVERIFIED. It is not yet proof of explored floor, current visibility, or walkability. The bright fraction is only a measurement; it is not yet classified as the player's visible radius.

@@ -76,7 +76,12 @@ object DiagnosticStore {
         while (frames.size > MAX_FRAMES || totalBytes > MAX_FRAME_BYTES) {
             val oldest = frames.removeAt(0)
             totalBytes -= oldest.length()
+            val stem = oldest.nameWithoutExtension
             oldest.delete()
+            // Keep derived files paired with the source frame when old frames are trimmed.
+            File(directory.parentFile, "minimap/$stem.jpg").delete()
+            File(directory.parentFile, "bot_map/$stem.jpg").delete()
+            File(directory.parentFile, "bot_map/$stem.json").delete()
         }
     }
 

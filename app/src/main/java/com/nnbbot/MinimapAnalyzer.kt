@@ -19,9 +19,9 @@ import org.opencv.imgproc.Imgproc
 object MinimapAnalyzer {
     // Calibrated against the 1220x2712 recording: x≈0..315, y≈1930..2260.
     private const val ROI_LEFT = 0.0
-    private const val ROI_TOP = 0.711
-    private const val ROI_RIGHT = 0.258
-    private const val ROI_BOTTOM = 0.834
+    private const val ROI_TOP = 1930.0 / 2712.0
+    private const val ROI_RIGHT = 315.0 / 1220.0
+    private const val ROI_BOTTOM = 2260.0 / 2712.0
     private const val MIN_COMPONENT_AREA = 3.0
     private const val MAX_COMPONENTS_PER_COLOR = 24
 
@@ -57,6 +57,12 @@ object MinimapAnalyzer {
                     "status" to "features_extracted",
                     "roi" to listOf(x, y, width, height),
                     "roi_normalized" to listOf(ROI_LEFT, ROI_TOP, ROI_RIGHT, ROI_BOTTOM),
+                    "roi_reference" to mapOf(
+                        "screen_width_px" to 1220, "screen_height_px" to 2712,
+                        "left_px" to 0, "top_px" to 1930, "width_px" to 315, "height_px" to 330,
+                        "calibration" to "reviewed_video_2026-12-18"
+                    ),
+                    "source_resolution" to listOf(bitmap.width, bitmap.height),
                     "red_fraction" to Core.countNonZero(red) / area,
                     "cyan_fraction" to Core.countNonZero(cyan) / area,
                     "yellow_fraction" to Core.countNonZero(yellow) / area,

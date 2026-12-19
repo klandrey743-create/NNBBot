@@ -279,6 +279,10 @@ class CaptureService : Service() {
             val result = MinimapAnalyzer.analyze(bitmap)
             DiagnosticStore.recordAnalysis(result)
             engine.onFrame(result)
+            val visualArtifacts = DiagnosticVisualizer.saveFrameArtifacts(
+                savedFile, bitmap, result, engine.mapSnapshot()
+            )
+            DiagnosticStore.event("perception_artifacts_saved", visualArtifacts)
             framesAnalyzed.incrementAndGet()
         } catch (t: Throwable) {
             processingErrors.incrementAndGet()

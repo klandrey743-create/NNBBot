@@ -12,6 +12,12 @@ class BotEngineTest {
         assertEquals(0.0, engine.snapshot.confidence, 0.0)
     }
 
+    @Test fun spatialFrequencyIsNotMistakenForWorldMapBeforeRegistration() {
+        val summary = BotEngine().mapSnapshot()
+        assertEquals(false, summary["world_map_ready"])
+        assertEquals("NOT_IMPLEMENTED_AUTO_ZOOM_AND_FRAME_ALIGNMENT", summary["registration_status"])
+    }
+
     @Test fun pauseIsExplicitAndSafe() {
         val engine = BotEngine()
         engine.pause()

@@ -87,7 +87,10 @@ class ExplorationMap(private val gridSize: Int = 20) {
     fun summary(): Map<String, Any> {
         val occupied = visits.indices.filter { visits[it] > 0 }
         return mapOf(
-            "kind" to "unlabelled_minimap_feature_heatmap",
+            "kind" to "unregistered_minimap_feature_frequency",
+            "coordinate_space" to "frame_relative_minimap_crop",
+            "world_map_ready" to false,
+            "registration_status" to "NOT_IMPLEMENTED_AUTO_ZOOM_AND_FRAME_ALIGNMENT",
             "grid_size" to gridSize,
             "observations" to observations,
             "occupied_cells" to occupied.size,

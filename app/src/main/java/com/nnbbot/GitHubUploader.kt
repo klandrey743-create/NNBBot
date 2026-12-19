@@ -89,7 +89,11 @@ object GitHubUploader {
         // Mirror the text logs and a visual frame overview into the private repository tree.
         val session = File(archive.parentFile, archive.nameWithoutExtension)
         val sessionId = archive.nameWithoutExtension
-        val readableFiles = listOf("report.json", "manifest.json", "events.jsonl", "analysis_overview.jpg")
+        val readableFiles = listOf(
+            "report.json", "manifest.json", "events.jsonl",
+            "analysis_overview.jpg", "minimap_overview.jpg",
+            "bot_map_overview.jpg", "comparison_overview.jpg"
+        )
         for (name in readableFiles) {
             val file = File(session, name)
             if (!file.isFile || file.length() <= 0L) {

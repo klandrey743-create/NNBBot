@@ -102,6 +102,7 @@ jobs:
 
           values = {
               "NNBBOT_SIGNING_STORE_FILE": str(keystore_path),
+              "NNBBOT_SIGNING_STORE_TYPE": bundle["storeType"],
               "NNBBOT_SIGNING_STORE_PASSWORD": bundle["storePassword"],
               "NNBBOT_SIGNING_KEY_PASSWORD": bundle["keyPassword"],
               "NNBBOT_SIGNING_KEY_ALIAS": bundle["keyAlias"],

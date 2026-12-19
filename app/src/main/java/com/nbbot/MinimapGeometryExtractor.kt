@@ -10,8 +10,8 @@ import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 
 /**
- * Conservative first-pass extraction of room/corridor-shaped regions from the minimap.
- * Gold outlines are closed and filled; output remains a geometry candidate, not walkability.
+ * Conservative extraction of room/corridor-shaped regions from the minimap.
+ * Gold outlines provide candidate geometry; brightness adds a provisional visibility layer.
  */
 object MinimapGeometryExtractor {
     const val GRID_SIZE = 48
@@ -37,10 +37,12 @@ object MinimapGeometryExtractor {
         val closedOutline = Mat()
         val filled = Mat.zeros(height, width, CvType.CV_8UC1)
         val small = Mat()
+        val candidateCoverage = Mat()
+        val brightCoverage = Mat()
         val value = Mat()
         val bright = Mat()
+        val brightOnCandidate = Mat()
         try {
-            // Gold room/corridor borders are more stable than floor fill under changing lighting.
             Core.inRange(
                 viewport,
                 Scalar(5.0, 75.0, 80.0),
@@ -49,7 +51,10 @@ object MinimapGeometryExtractor {
             )
             val kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(3.0, 3.0))
             try {
-                Imgproc.morphologyEx(rawOutline, closedOutline, Imgproc.MORPH_CLOSE, kernel, org.opencv.core.Point(-1.0, -1.0), 2)
+                Imgproc.morphologyEx(
+                    rawOutline, closedOutline, Imgproc.MORPH_CLOSE, kernel,
+                    org.opencv.core.Point(-1.0, -1.0), 2
+                )
             } finally {
                 kernel.release()
             }
@@ -59,7 +64,10 @@ object MinimapGeometryExtractor {
             val hierarchy = Mat()
             var acceptedContours = 0
             try {
-                Imgproc.findContours(contourInput, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE)
+                Imgproc.findContours(
+                    contourInput, contours, hierarchy,
+                    Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE
+                )
                 contours.forEachIndexed { index, contour ->
                     if (Imgproc.contourArea(contour) >= MIN_CONTOUR_AREA) {
                         Imgproc.drawContours(filled, contours, index, Scalar(255.0), Imgproc.FILLED)
@@ -72,19 +80,48 @@ object MinimapGeometryExtractor {
                 hierarchy.release()
             }
 
-            Imgproc.resize(filled, small, Size(GRID_SIZE.toDouble(), GRID_SIZE.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+            Imgproc.resize(
+                filled, candidateCoverage,
+                Size(GRID_SIZE.toDouble(), GRID_SIZE.toDouble()),
+                0.0, 0.0, Imgproc.INTER_AREA
+            )
+            candidateCoverage.copyTo(small)
             Imgproc.threshold(small, small, 42.0, 255.0, Imgproc.THRESH_BINARY)
 
+            Core.extractChannel(viewport, value, 2)
+            Core.inRange(value, Scalar(145.0), Scalar(255.0), bright)
+            Core.bitwise_and(bright, filled, brightOnCandidate)
+            Imgproc.resize(
+                brightOnCandidate, brightCoverage,
+                Size(GRID_SIZE.toDouble(), GRID_SIZE.toDouble()),
+                0.0, 0.0, Imgproc.INTER_AREA
+            )
+
             val rows = ArrayList<String>(GRID_SIZE)
+            val brightRatios = ArrayList<List<Double>>(GRID_SIZE)
             var occupiedCells = 0
             for (row in 0 until GRID_SIZE) {
                 val line = StringBuilder(GRID_SIZE)
+                val ratios = ArrayList<Double>(GRID_SIZE)
                 for (column in 0 until GRID_SIZE) {
                     val sample = small.get(row, column)?.firstOrNull()?.toInt()?.and(0xFF) ?: 0
-                    if (sample > 0) { line.append('1'); occupiedCells++ } else line.append('0')
+                    val candidate = candidateCoverage.get(row, column)?.firstOrNull() ?: 0.0
+                    val brightSample = brightCoverage.get(row, column)?.firstOrNull() ?: 0.0
+                    if (sample > 0) {
+                        line.append('1')
+                        occupiedCells++
+                    } else {
+                        line.append('0')
+                    }
+                    ratios.add(
+                        if (candidate <= 0.0) 0.0
+                        else (brightSample / candidate).coerceIn(0.0, 1.0)
+                    )
                 }
                 rows.add(line.toString())
+                brightRatios.add(ratios)
             }
+            val visibleRows = MinimapSemanticClassifier.visibleMaskRows(rows, brightRatios)
 
             val labels = Mat()
             val stats = Mat()
@@ -92,7 +129,9 @@ object MinimapGeometryExtractor {
             var componentCount = 0
             var bounds: List<Int>? = null
             try {
-                componentCount = Imgproc.connectedComponentsWithStats(small, labels, stats, centroids, 8, CvType.CV_32S) - 1
+                componentCount = Imgproc.connectedComponentsWithStats(
+                    small, labels, stats, centroids, 8, CvType.CV_32S
+                ) - 1
                 var minX = GRID_SIZE
                 var minY = GRID_SIZE
                 var maxX = -1
@@ -104,49 +143,53 @@ object MinimapGeometryExtractor {
                     val top = stats.get(label, Imgproc.CC_STAT_TOP)?.firstOrNull()?.toInt() ?: continue
                     val componentWidth = stats.get(label, Imgproc.CC_STAT_WIDTH)?.firstOrNull()?.toInt() ?: continue
                     val componentHeight = stats.get(label, Imgproc.CC_STAT_HEIGHT)?.firstOrNull()?.toInt() ?: continue
-                    minX = minOf(minX, left); minY = minOf(minY, top)
+                    minX = minOf(minX, left)
+                    minY = minOf(minY, top)
                     maxX = maxOf(maxX, left + componentWidth - 1)
                     maxY = maxOf(maxY, top + componentHeight - 1)
                 }
-                if (maxX >= minX && maxY >= minY) bounds = listOf(minX, minY, maxX - minX + 1, maxY - minY + 1)
+                if (maxX >= minX && maxY >= minY) {
+                    bounds = listOf(minX, minY, maxX - minX + 1, maxY - minY + 1)
+                }
             } finally {
-                labels.release(); stats.release(); centroids.release()
+                labels.release()
+                stats.release()
+                centroids.release()
             }
 
-            Core.extractChannel(viewport, value, 2)
-            Core.inRange(value, Scalar(145.0), Scalar(255.0), bright)
-            val brightOnCandidate = Mat()
-            try {
-                Core.bitwise_and(bright, filled, brightOnCandidate)
-                val candidatePixels = Core.countNonZero(filled)
-                val brightPixels = Core.countNonZero(brightOnCandidate)
-                return mapOf(
-                    "status" to "geometry_candidate_extracted",
-                    "algorithm" to "gold_outline_contour_fill_v2",
-                    "semantic_result" to "UNVERIFIED",
-                    "coordinate_space" to "normalized_minimap_viewport",
-                    "viewport_roi_in_minimap_crop" to listOf(VIEW_LEFT, VIEW_TOP, width, height),
-                    "grid_size" to GRID_SIZE,
-                    "explored_mask_rows" to rows,
-                    "candidate_bounds_grid" to bounds,
-                    "accepted_outline_contours" to acceptedContours,
-                    "connected_components" to componentCount,
-                    "candidate_cells" to occupiedCells,
-                    "candidate_area_fraction" to occupiedCells.toDouble() / (GRID_SIZE * GRID_SIZE),
-                    "bright_candidate_fraction" to if (candidatePixels == 0) 0.0 else brightPixels.toDouble() / candidatePixels,
-                    "registration_status" to "FIXED_VIEWPORT_ONLY_AUTO_ZOOM_NOT_REGISTERED"
-                )
-            } finally {
-                brightOnCandidate.release()
-            }
+            val candidatePixels = Core.countNonZero(filled)
+            val brightPixels = Core.countNonZero(brightOnCandidate)
+            return mapOf(
+                "status" to "geometry_candidate_extracted",
+                "algorithm" to "gold_outline_contour_fill_with_brightness_v3",
+                "semantic_result" to "BRIGHTNESS_HEURISTIC_UNVERIFIED",
+                "coordinate_space" to "normalized_minimap_viewport",
+                "viewport_roi_in_minimap_crop" to listOf(VIEW_LEFT, VIEW_TOP, width, height),
+                "grid_size" to GRID_SIZE,
+                "explored_mask_rows" to rows,
+                "visible_mask_rows" to visibleRows,
+                "visible_cell_count" to visibleRows.sumOf { row -> row.count { it == '1' } },
+                "visible_threshold" to MinimapSemanticClassifier.DEFAULT_MIN_VISIBLE_RATIO,
+                "candidate_bounds_grid" to bounds,
+                "accepted_outline_contours" to acceptedContours,
+                "connected_components" to componentCount,
+                "candidate_cells" to occupiedCells,
+                "candidate_area_fraction" to occupiedCells.toDouble() / (GRID_SIZE * GRID_SIZE),
+                "bright_candidate_fraction" to if (candidatePixels == 0) 0.0
+                    else brightPixels.toDouble() / candidatePixels,
+                "registration_status" to "FIXED_VIEWPORT_ONLY_AUTO_ZOOM_NOT_REGISTERED"
+            )
         } finally {
             viewport.release()
             rawOutline.release()
             closedOutline.release()
             filled.release()
             small.release()
+            candidateCoverage.release()
+            brightCoverage.release()
             value.release()
             bright.release()
+            brightOnCandidate.release()
         }
     }
 }

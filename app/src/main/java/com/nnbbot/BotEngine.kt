@@ -1,4 +1,4 @@
-package com.nbbbot
+package com.nbbot
 
 enum class ScreenState { GREAT_HALL, DUNGEON_BRIEFING, LOADING_TRANSITION, DUNGEON_GAMEPLAY, COMBAT_VIEW, UNKNOWN }
 enum class RunMode { ACTIVE, OBSERVE, RECOVERY, PAUSED, STOPPED }

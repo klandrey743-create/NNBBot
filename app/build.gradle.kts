@@ -21,6 +21,7 @@ android {
         create("release") {
             if (!signingStoreFile.isNullOrBlank()) {
                 storeFile = file(signingStoreFile)
+                storeType = System.getenv("NNBBOT_SIGNING_STORE_TYPE")
                 storePassword = System.getenv("NNBBOT_SIGNING_STORE_PASSWORD")
                 keyAlias = System.getenv("NNBBOT_SIGNING_KEY_ALIAS")
                 keyPassword = System.getenv("NNBBOT_SIGNING_KEY_PASSWORD")

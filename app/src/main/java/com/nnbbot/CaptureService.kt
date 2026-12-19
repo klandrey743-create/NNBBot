@@ -415,7 +415,17 @@ class CaptureService : Service() {
     }
 
     private fun stopCapture(finalize: Boolean, reason: String) {
-        if (finalizing) return
+        if (finalizing) {
+            DiagnosticStore.event("capture_stop_ignored", mapOf("reason" to "already_finalizing"))
+            return
+        }
+        // Ignore duplicate STOP intents delivered to a recreated inactive service.
+        // They must not create empty summaries that supersede a completed capture.
+        if (projection == null && display == null && reader == null) {
+            DiagnosticStore.event("capture_stop_ignored", mapOf("reason" to "capture_not_active"))
+            stopSelf()
+            return
+        }
         finalizing = true
         watchdogHandler.removeCallbacks(watchdog)
         val now = SystemClock.elapsedRealtime()

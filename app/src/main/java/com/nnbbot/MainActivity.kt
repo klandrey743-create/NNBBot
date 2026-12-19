@@ -19,8 +19,11 @@ import androidx.core.content.ContextCompat
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
+    private lateinit var updateStatus: TextView
     private lateinit var repo: EditText
     private lateinit var token: EditText
+    private var awaitingInstallPermission = false
+    private var updateCheckRunning = false
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -49,6 +52,17 @@ class MainActivity : Activity() {
         refresh()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (!::updateStatus.isInitialized) return
+        if (awaitingInstallPermission && AppUpdater.canInstallFromThisApp(this)) {
+            awaitingInstallPermission = false
+            installPreparedUpdate()
+        } else if (AppUpdater.findPreparedUpdate(this) != null) {
+            updateStatus.text = "Обновление скачано и проверено. Нажми «Установить скачанное обновление»."
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -69,6 +83,20 @@ class MainActivity : Activity() {
             text = "Наблюдение, распознавание и диагностические данные"
             textSize = 14f
         })
+        body.addView(TextView(this).apply {
+            text = "Версия: ${AppUpdater.installedVersionName(this@MainActivity)}"
+            textSize = 13f
+            setPadding(0, 10, 0, 0)
+        })
+        updateStatus = TextView(this).apply {
+            text = "Обновление проверяется вручную через GitHub Releases."
+            textSize = 13f
+            setPadding(0, 8, 0, 8)
+        }
+        body.addView(updateStatus)
+        body.addView(button("Проверить обновления / Обновить") { checkForUpdates() })
+        body.addView(button("Установить скачанное обновление") { installPreparedUpdate() })
+
         status = TextView(this).apply { textSize = 14f; setPadding(0, 20, 0, 18) }
         body.addView(status)
         body.addView(button("Проверить разрешения") { refresh() })
@@ -118,6 +146,57 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this)
         scroll.addView(body)
         setContentView(scroll, ViewGroup.LayoutParams(-1, -1))
+    }
+
+    private fun checkForUpdates() {
+        if (updateCheckRunning) return
+        updateCheckRunning = true
+        updateStatus.text = "Проверяю GitHub Releases и готовлю обновление..."
+        Thread {
+            var prepared: PreparedAppUpdate? = null
+            var error: String? = null
+            try {
+                prepared = AppUpdater.checkAndDownload(this)
+            } catch (exception: Exception) {
+                error = exception.message ?: exception.javaClass.simpleName
+            }
+            runOnUiThread {
+                updateCheckRunning = false
+                if (error != null) {
+                    updateStatus.text = "Не удалось обновить приложение: $error"
+                } else if (prepared == null) {
+                    updateStatus.text = "Установлена последняя опубликованная версия."
+                } else {
+                    updateStatus.text = "Версия ${prepared.versionName} скачана. SHA-256 и подпись проверены."
+                    installPreparedUpdate()
+                }
+            }
+        }.start()
+    }
+
+    private fun installPreparedUpdate() {
+        val apk = try {
+            AppUpdater.findPreparedUpdate(this)
+        } catch (exception: Exception) {
+            updateStatus.text = "Не удалось проверить APK: ${exception.message ?: "ошибка"}"
+            return
+        }
+        if (apk == null) {
+            updateStatus.text = "Нет подготовленного обновления. Сначала нажми «Проверить обновления / Обновить»."
+            return
+        }
+        if (!AppUpdater.canInstallFromThisApp(this)) {
+            awaitingInstallPermission = true
+            updateStatus.text = "Разреши NNBBot устанавливать обновления в настройках Android."
+            AppUpdater.openInstallPermissionSettings(this)
+            return
+        }
+        try {
+            AppUpdater.launchInstaller(this, apk)
+            updateStatus.text = "Открылось системное окно установки. Подтверди обновление Android."
+        } catch (exception: Exception) {
+            updateStatus.text = "Не удалось открыть установщик: ${exception.message ?: "ошибка"}"
+        }
     }
 
     private fun button(label: String, action: () -> Unit) = Button(this).apply {

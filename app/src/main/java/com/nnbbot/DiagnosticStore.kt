@@ -1,4 +1,4 @@
-package com.nbbbot
+package com.nbbot
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -43,7 +43,7 @@ object DiagnosticStore {
             .put("timestamp_utc", utcNow())
             .put("elapsed_ms", if (startElapsed == 0L) 0 else SystemClock.elapsedRealtime() - startElapsed)
             .put("module", "NNBBot").put("event_type", type).put("data", JSONObject(data))
-        FileOutputStream(File(dir, "events.jsonl"), true).bufferedWriter().use { it.append(json.toString()).newLine() }
+        FileOutputStream(File(dir, "events.jsonl"), true).bufferedWriter().use { writer -> writer.append(json.toString()); writer.newLine() }
     }
 
     @Synchronized fun recordFrame(bitmap: Bitmap, elapsed: Long) {

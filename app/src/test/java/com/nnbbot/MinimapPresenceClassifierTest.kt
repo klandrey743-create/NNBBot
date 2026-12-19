@@ -28,6 +28,13 @@ class MinimapPresenceClassifierTest {
         )
     }
 
+    @Test fun rejectsGoldOverlayThatDoesNotFormAContinuousMinimapRail() {
+        // At 75s the overlay contains enough gold pixels to mimic all three coarse cues,
+        // but no row in the expected left rail has a strong continuous border.
+        val overlayFrame = MinimapPresenceFeatures(0.36, 0.31, 0.33, 0.0)
+        assertEquals(MinimapPresence.UNKNOWN, MinimapPresenceClassifier.classify(overlayFrame).presence)
+    }
+
     @Test fun missingOrInvalidMeasurementsFailClosed() {
         assertEquals(MinimapPresence.UNKNOWN, MinimapPresenceClassifier.classify(null).presence)
         assertEquals(

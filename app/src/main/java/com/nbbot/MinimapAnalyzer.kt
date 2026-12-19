@@ -22,7 +22,7 @@ object MinimapAnalyzer {
     // Inner playfield crop relative to the detected minimap ROI. Excludes the frame,
     // corner ornaments and compass while leaving the changing dungeon map intact.
     private const val CONTENT_LEFT = 38
-    private const val CONTENT_TOP = 58
+    private const val CONTENT_TOP = 96
     private const val CONTENT_RIGHT_MARGIN = 38
     private const val CONTENT_BOTTOM_MARGIN = 28
 

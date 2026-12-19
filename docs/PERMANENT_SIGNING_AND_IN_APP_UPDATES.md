@@ -5,7 +5,7 @@
 - User-facing Release APKs keep application ID com.nbbot.debug.
 - Debug builds use a separate ID com.nbbot.debug.dev.
 - All Release APKs use one persistent signing key stored as the GitHub Actions repository secret ANDROID_SIGNING_BUNDLE.
-- CI versionCode increases automatically: 1000 + GITHUB_RUN_NUMBER.
+- CI versionCode increases automatically: 1000 + GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT. Re-running the same workflow therefore still creates a newer version.
 - Each release publishes NNBBot.apk and NNBBot-update.json.
 - The in-app updater downloads the release, checks SHA-256, package ID and the currently installed signing certificate, then opens the Android system installer.
 

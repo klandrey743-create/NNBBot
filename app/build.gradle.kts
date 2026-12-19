@@ -1,8 +1,9 @@
 plugins { id("com.android.application") }
 
 val workflowRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
-val releaseVersionCode = 1000 + workflowRunNumber
-val releaseVersionName = "0.2.$workflowRunNumber"
+val workflowRunAttempt = System.getenv("GITHUB_RUN_ATTEMPT")?.toIntOrNull() ?: 1
+val releaseVersionCode = 1000 + workflowRunNumber * 100 + workflowRunAttempt
+val releaseVersionName = "0.2.$workflowRunNumber.$workflowRunAttempt"
 val signingStoreFile = System.getenv("NNBBOT_SIGNING_STORE_FILE")
 
 android {

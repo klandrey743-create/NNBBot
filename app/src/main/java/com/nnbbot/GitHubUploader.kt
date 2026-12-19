@@ -62,7 +62,7 @@ object GitHubUploader {
         var completed = 0
         var total = 0
         var activePath: String? = null
-        try {
+        return try {
             val repo = UploadConfigStore.repository(context)
             val token = UploadConfigStore.token(context)
                 ?: return UploadResult(false, "Токен GitHub не настроен.", 0, 0)

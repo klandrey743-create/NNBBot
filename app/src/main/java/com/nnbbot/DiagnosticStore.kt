@@ -22,6 +22,13 @@ object DiagnosticStore {
 
     fun initialize(context: Context) { app = context.applicationContext; initialized = true }
 
+    @Synchronized fun clearCurrentSession() {
+        directory = null
+        startElapsed = 0L
+        sequence.set(0)
+        frameSequence.set(0)
+    }
+
     @Synchronized fun beginSession(width: Int, height: Int, model: String, sdk: Int) {
         val id = "session-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + "-" + (System.nanoTime() % 100000)
         directory = File(app.filesDir, "diagnostics/$id").apply { mkdirs() }

@@ -39,6 +39,7 @@ class CaptureService : Service() {
     private var lastFrameAt = 0L
     @Volatile private var paused = false
     private val processing = AtomicBoolean(false)
+    private val engine = BotEngine()
     @Volatile private var releasing = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -123,6 +124,7 @@ class CaptureService : Service() {
             DiagnosticStore.recordFrame(bitmap, now)
             val result = MinimapAnalyzer.analyze(bitmap)
             DiagnosticStore.recordAnalysis(result)
+            engine.onFrame(result)
             bitmap.recycle()
         } catch (t: Throwable) {
             DiagnosticStore.event("frame_processing_error", mapOf("error" to t.javaClass.simpleName))

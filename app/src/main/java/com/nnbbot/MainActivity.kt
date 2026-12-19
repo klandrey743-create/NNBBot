@@ -166,5 +166,8 @@ class MainActivity : Activity() {
         if (::repo.isInitialized && UploadConfigStore.isConfigured(this)) repo.setText(UploadConfigStore.repository(this))
     }
 
-    companion object { const val ACTION_START_CAPTURE = "com.nbbbot.action.START_CAPTURE" }
+    companion object {
+        const val ACTION_START_CAPTURE = "com.nnbbot.action.START_CAPTURE"
+        private const val PROJECTION_REQUEST = 42
+    }
 }

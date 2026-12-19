@@ -10,7 +10,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 
-/** Saves frame-aligned diagnostics and a separate fixed-viewport semantic map. */
+/** Saves frame-aligned diagnostics and the latest confirmed minimap frame snapshot. */
 object DiagnosticVisualizer {
     private const val MAP_CELL_SIZE = 8
     private const val MAP_HEADER_HEIGHT = 32
@@ -101,9 +101,9 @@ object DiagnosticVisualizer {
                 .put("yellow_components", JSONArray(analysis["yellow_components"] as? Collection<*> ?: emptyList<Any>()))
                 .put("geometry", JSONObject(geometry))
                 .put("spatial_frequency_summary", JSONObject(mapSnapshot))
-                .put("map_kind", "FIXED_VIEWPORT_SEMANTIC_CANDIDATE")
+                .put("map_kind", "LATEST_CONFIRMED_FRAME_GEOMETRY_CANDIDATE")
                 .put("world_map_ready", false)
-                .put("world_map_registration", "FIXED_VIEWPORT_ONLY_AUTO_ZOOM_NOT_REGISTERED")
+                .put("world_map_registration", "NO_CROSS_FRAME_REGISTRATION_LATEST_FRAME_ONLY")
             detailsFile.writeText(details.toString(2))
 
             mapOf(

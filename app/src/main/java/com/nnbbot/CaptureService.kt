@@ -92,6 +92,7 @@ class CaptureService : Service() {
             reader!!.setOnImageAvailableListener({ onImageAvailable(it) }, captureHandler)
             activeProjection.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() {
+                    getSharedPreferences("runtime", MODE_PRIVATE).edit().putBoolean("capture_active", false).apply()
                     DiagnosticStore.event("media_projection_stopped_by_system")
                     releaseResources()
                     stopForeground(STOP_FOREGROUND_REMOVE)
@@ -106,6 +107,7 @@ class CaptureService : Service() {
             DiagnosticStore.beginSession(width, height, Build.MODEL ?: "unknown", Build.VERSION.SDK_INT)
             DiagnosticStore.event("capture_started", mapOf("width" to width, "height" to height, "density_dpi" to metrics.densityDpi))
         } catch (t: Throwable) {
+            getSharedPreferences("runtime", MODE_PRIVATE).edit().putBoolean("capture_active", false).apply()
             DiagnosticStore.event("capture_start_failed", mapOf("error" to t.javaClass.simpleName, "message" to (t.message ?: "")))
             releaseResources()
             stopForeground(STOP_FOREGROUND_REMOVE)

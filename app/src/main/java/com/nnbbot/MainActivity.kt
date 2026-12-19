@@ -231,10 +231,26 @@ class MainActivity : Activity() {
     }
 
     private fun refresh() {
+        val health = getSharedPreferences("runtime", MODE_PRIVATE)
+            .getString("capture_health", "IDLE") ?: "IDLE"
+        val healthText = when (health) {
+            "STARTING" -> "Захват: запускается"
+            "WAITING_FOR_FRAMES" -> "Захват: ожидается первый кадр"
+            "OK" -> "Захват: кадры поступают"
+            "PAUSED" -> "Захват: приостановлен пользователем"
+            "STALLED" -> "ВНИМАНИЕ: новые кадры не поступают более 8 секунд"
+            "PROJECTION_STOPPED" -> "Захват остановлен Android (возможна другая запись экрана или системное событие)"
+            "COMPLETE" -> "Захват завершён: полнота по кадрам подтверждена"
+            "INCOMPLETE" -> "Захват завершён: запись неполная, проверь диагностический ZIP"
+            "START_FAILED" -> "Ошибка запуска захвата"
+            "SERVICE_STOPPED" -> "Сервис захвата неожиданно остановился"
+            else -> "Захват: не запущен"
+        }
         status.text = listOf(
             "Overlay: ${if (Settings.canDrawOverlays(this)) "разрешён" else "не разрешён"}",
             "Accessibility: ${if (isAccessibilityEnabled()) "включена" else "не включена"}",
             "GitHub upload: ${if (UploadConfigStore.isConfigured(this)) "настроен" else "не настроен"}",
+            healthText,
             "Режим: наблюдение без игровых касаний"
         ).joinToString("\n")
         if (::repo.isInitialized && UploadConfigStore.isConfigured(this)) repo.setText(UploadConfigStore.repository(this))

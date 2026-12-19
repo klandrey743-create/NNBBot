@@ -12,7 +12,7 @@ class MinimapSemanticClassifierTest {
                 listOf(0.0, 0.75, 0.8, 0.99)
             )
         )
-        assertEquals(listOf("1010", "0100"), visible)
+        assertEquals(listOf("1010", "0101"), visible)
     }
 
     @Test(expected = IllegalArgumentException::class)

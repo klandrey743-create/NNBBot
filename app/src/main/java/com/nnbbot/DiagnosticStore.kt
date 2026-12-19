@@ -51,10 +51,24 @@ object DiagnosticStore {
         val frames = File(dir, "frames/original").apply { mkdirs() }
         val file = File(frames, "frame_${sequence.incrementAndGet()}_$elapsed.jpg")
         FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+        trimFrames(frames)
         event("frame_saved", mapOf("file" to file.relativeTo(dir).path, "width" to bitmap.width, "height" to bitmap.height))
     }
 
+    private fun trimFrames(directory: File) {
+        val frames = directory.listFiles()?.filter { it.isFile }?.sortedBy { it.lastModified() }?.toMutableList() ?: return
+        var totalBytes = frames.sumOf { it.length() }
+        while (frames.size > MAX_FRAMES || totalBytes > MAX_FRAME_BYTES) {
+            val oldest = frames.removeAt(0)
+            totalBytes -= oldest.length()
+            oldest.delete()
+        }
+    }
+
     fun recordAnalysis(result: Map<String, Any?>) = event("minimap_analysis", result)
+
+    private const val MAX_FRAMES = 120
+    private const val MAX_FRAME_BYTES = 60L * 1024L * 1024L
     fun currentDirectory(): File? = directory
 
     fun utcNow(): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)

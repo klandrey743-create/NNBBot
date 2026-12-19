@@ -10,8 +10,12 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 
-/** Saves frame-aligned minimap diagnostics. This is not a stitched world map. */
+/** Saves frame-aligned diagnostics and a separate fixed-viewport semantic map. */
 object DiagnosticVisualizer {
+    private const val MAP_CELL_SIZE = 8
+    private const val MAP_HEADER_HEIGHT = 32
+    private const val MAP_FOOTER_HEIGHT = 34
+
     internal fun resolveSessionDirectory(sourceFrame: File): File? {
         val originalDirectory = sourceFrame.parentFile ?: return null
         if (originalDirectory.name != "original") return null
@@ -43,6 +47,7 @@ object DiagnosticVisualizer {
             val cropFile = File(minimapDir, "$stem.jpg")
             val overlayFile = File(botMapDir, "$stem.jpg")
             val detailsFile = File(botMapDir, "$stem.json")
+            val mapStateFile = File(botMapDir, "map_state.png")
 
             val crop = Bitmap.createBitmap(screen, x, y, width, height)
             try {
@@ -67,12 +72,25 @@ object DiagnosticVisualizer {
                 crop.recycle()
             }
 
+            val mapBitmap = renderMapSnapshot(mapSnapshot)
+                ?: throw IllegalStateException("bot_map_state_unavailable")
+            try {
+                FileOutputStream(mapStateFile).use {
+                    if (!mapBitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) {
+                        throw IllegalStateException("bot_map_state_compress_failed")
+                    }
+                }
+            } finally {
+                mapBitmap.recycle()
+            }
+
             val geometry = analysis["geometry"] as? Map<*, *> ?: emptyMap<String, Any>()
             val details = JSONObject()
-                .put("schema_version", 2)
-                .put("source_frame", "frames/original/${sourceFrame.name}")
-                .put("minimap_crop", "frames/minimap/${cropFile.name}")
-                .put("bot_map_visualization", "frames/bot_map/${overlayFile.name}")
+                .put("schema_version", 3)
+                .put("source_frame", "frames/original/\${sourceFrame.name}")
+                .put("minimap_crop", "frames/minimap/\${cropFile.name}")
+                .put("bot_map_visualization", "frames/bot_map/\${overlayFile.name}")
+                .put("bot_map_state_image", "frames/bot_map/\${mapStateFile.name}")
                 .put("source_resolution_px", JSONArray().put(screen.width).put(screen.height))
                 .put("roi_px", JSONArray().put(x).put(y).put(width).put(height))
                 .put("roi_normalized", JSONArray(analysis["roi_normalized"] as? Collection<*> ?: emptyList<Any>()))
@@ -83,18 +101,20 @@ object DiagnosticVisualizer {
                 .put("yellow_components", JSONArray(analysis["yellow_components"] as? Collection<*> ?: emptyList<Any>()))
                 .put("geometry", JSONObject(geometry))
                 .put("spatial_frequency_summary", JSONObject(mapSnapshot))
-                .put("map_kind", "FRAME_RELATIVE_GEOMETRY_CANDIDATE")
+                .put("map_kind", "FIXED_VIEWPORT_SEMANTIC_CANDIDATE")
+                .put("world_map_ready", false)
                 .put("world_map_registration", "FIXED_VIEWPORT_ONLY_AUTO_ZOOM_NOT_REGISTERED")
             detailsFile.writeText(details.toString(2))
 
             mapOf(
                 "status" to "saved",
-                "source_frame" to "frames/original/${sourceFrame.name}",
-                "minimap_crop" to "frames/minimap/${cropFile.name}",
-                "bot_map_visualization" to "frames/bot_map/${overlayFile.name}",
-                "details_json" to "frames/bot_map/${detailsFile.name}",
+                "source_frame" to "frames/original/\${sourceFrame.name}",
+                "minimap_crop" to "frames/minimap/\${cropFile.name}",
+                "bot_map_visualization" to "frames/bot_map/\${overlayFile.name}",
+                "bot_map_state_image" to "frames/bot_map/\${mapStateFile.name}",
+                "details_json" to "frames/bot_map/\${detailsFile.name}",
                 "roi_px" to listOf(x, y, width, height),
-                "map_kind" to "FRAME_RELATIVE_GEOMETRY_CANDIDATE"
+                "map_kind" to "FIXED_VIEWPORT_SEMANTIC_CANDIDATE"
             )
         } catch (t: Throwable) {
             mapOf(
@@ -104,6 +124,68 @@ object DiagnosticVisualizer {
                 "message" to (t.message ?: "")
             )
         }
+    }
+
+    private fun renderMapSnapshot(mapSnapshot: Map<String, Any>): Bitmap? {
+        val rows = mapSnapshot["state_rows"] as? List<*> ?: return null
+        val grid = (mapSnapshot["grid_size"] as? Number)?.toInt() ?: return null
+        if (grid <= 0 || rows.size != grid) return null
+        val stateRows = rows.map { it as? String ?: return null }
+        if (stateRows.any { row -> row.length != grid || row.any { it !in "UEV" } }) return null
+
+        val mapWidth = grid * MAP_CELL_SIZE
+        val bitmap = Bitmap.createBitmap(
+            mapWidth,
+            MAP_HEADER_HEIGHT + grid * MAP_CELL_SIZE + MAP_FOOTER_HEIGHT,
+            Bitmap.Config.ARGB_8888
+        )
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.rgb(17, 23, 31))
+        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 11f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        }
+        canvas.drawText("BOT MAP · FIXED MINIMAP VIEW", 7f, 20f, text)
+
+        val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(55, 220, 230, 240)
+            style = Paint.Style.STROKE
+            strokeWidth = 0.45f
+        }
+        val top = MAP_HEADER_HEIGHT.toFloat()
+        stateRows.forEachIndexed { y, row ->
+            for (x in 0 until grid) {
+                cellPaint.color = when (row[x]) {
+                    'V' -> Color.rgb(58, 174, 197)
+                    'E' -> Color.rgb(156, 119, 69)
+                    else -> Color.rgb(31, 39, 49)
+                }
+                val left = x * MAP_CELL_SIZE.toFloat()
+                val cellTop = top + y * MAP_CELL_SIZE
+                val rect = RectF(left, cellTop, left + MAP_CELL_SIZE, cellTop + MAP_CELL_SIZE)
+                canvas.drawRect(rect, cellPaint)
+                canvas.drawRect(rect, gridPaint)
+            }
+        }
+
+        val legendY = (MAP_HEADER_HEIGHT + grid * MAP_CELL_SIZE + 14).toFloat()
+        text.textSize = 9f
+        val legend = listOf(
+            Triple(Color.rgb(31, 39, 49), "UNKNOWN", 7f),
+            Triple(Color.rgb(156, 119, 69), "EXPLORED", mapWidth * 0.34f),
+            Triple(Color.rgb(58, 174, 197), "VISIBLE", mapWidth * 0.69f)
+        )
+        legend.forEach { (color, label, left) ->
+            cellPaint.color = color
+            canvas.drawRect(left, legendY - 8f, left + 7f, legendY - 1f, cellPaint)
+            canvas.drawText(label, left + 10f, legendY, text)
+        }
+        text.textSize = 8f
+        text.color = Color.LTGRAY
+        canvas.drawText("NOT A REGISTERED WORLD MAP", 7f, bitmap.height - 5f, text)
+        return bitmap
     }
 
     private fun drawDetections(bitmap: Bitmap, analysis: Map<String, Any?>) {
@@ -117,7 +199,7 @@ object DiagnosticVisualizer {
         val banner = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(190, 0, 0, 0) }
         val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 10f }
         canvas.drawRect(0f, 0f, bitmap.width.toFloat(), 19f, banner)
-        canvas.drawText("FLOOR CANDIDATE + MARKERS — SEMANTICS UNVERIFIED", 4f, 13f, label)
+        canvas.drawText("GEOMETRY + BRIGHTNESS VISIBILITY HEURISTIC", 4f, 13f, label)
     }
 
     private fun drawGeometryMask(canvas: Canvas, bitmap: Bitmap, raw: Any?) {

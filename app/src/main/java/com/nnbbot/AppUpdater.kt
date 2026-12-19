@@ -137,7 +137,7 @@ object AppUpdater {
             activity.startActivity(
                 Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:$\{activity.packageName}")
+                    Uri.parse("package:" + activity.packageName)
                 )
             )
         }
@@ -164,7 +164,7 @@ object AppUpdater {
         }
         val uri = FileProvider.getUriForFile(
             activity,
-            "$\{activity.packageName}.fileprovider",
+            activity.packageName + ".fileprovider",
             apk
         )
         val intent = Intent(Intent.ACTION_VIEW).apply {

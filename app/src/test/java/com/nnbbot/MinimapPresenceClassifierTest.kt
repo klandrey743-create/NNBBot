@@ -7,7 +7,7 @@ import org.junit.Test
 class MinimapPresenceClassifierTest {
     @Test fun recognizesMapFrameFromRealRecordingAtSecondTen() {
         // Fractions measured from the 2026-12-18 recording and its calibrated minimap ROI.
-        val realMapFrame = MinimapPresenceFeatures(0.29, 0.40, 0.35)
+        val realMapFrame = MinimapPresenceFeatures(0.303, 0.407, 0.303)
         val result = MinimapPresenceClassifier.classify(realMapFrame)
         assertEquals(MinimapPresence.PRESENT, result.presence)
         assertTrue(result.confidence >= MinimapPresenceClassifier.MIN_ACCEPT_CONFIDENCE)
@@ -15,7 +15,7 @@ class MinimapPresenceClassifierTest {
 
     @Test fun rejectsInventoryFrameFromRealRecordingAtSecondFourteen() {
         // Inventory cards create gold pixels and a bright right edge, but lack compass/left rail.
-        val realInventoryFrame = MinimapPresenceFeatures(0.0, 0.048, 0.541)
+        val realInventoryFrame = MinimapPresenceFeatures(0.0, 0.053, 0.542)
         val result = MinimapPresenceClassifier.classify(realInventoryFrame)
         assertEquals(MinimapPresence.ABSENT, result.presence)
         assertTrue(result.confidence >= MinimapPresenceClassifier.MIN_ACCEPT_CONFIDENCE)

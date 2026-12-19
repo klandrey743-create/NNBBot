@@ -47,9 +47,6 @@ object DiagnosticExporter {
             val warnings = JSONArray()
             if (frameCount == 0) warnings.put("No screen frames were saved.")
             if (summary == null) warnings.put("Capture summary is missing; the session may not have stopped cleanly.")
-            if (summary != null && frameCount.toLong() < summary!!.optLong("frames_saved", 0L)) {
-                warnings.put("Frame files on disk are fewer than the saved-frame counter.")
-            }
             if (summary != null && !captureComplete) warnings.put("Capture session is marked incomplete.")
             File(session, "manifest.json").writeText(JSONObject().put("files", manifest).toString(2))
             File(session, "report.json").writeText(JSONObject()
@@ -58,7 +55,8 @@ object DiagnosticExporter {
                 .put("source_file_count", sourceFiles.size)
                 .put("event_count", eventCount)
                 .put("event_types", eventTypes)
-                .put("frame_count", frameCount)
+                .put("frame_count_retained", frameCount)
+                .put("frames_saved_total", summary?.optLong("frames_saved", frameCount.toLong()) ?: frameCount)
                 .put("capture_complete", captureComplete)
                 .put("capture_summary", summary ?: JSONObject())
                 .put("warnings", warnings)

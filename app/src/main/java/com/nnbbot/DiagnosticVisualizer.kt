@@ -15,6 +15,19 @@ import java.io.FileOutputStream
  * detection overlay, not a stitched world map: zoom/translation registration is pending.
  */
 object DiagnosticVisualizer {
+    /**
+     * Resolves <session>/frames/original/<frame> to <session>.
+     * Keep the directory-shape checks here so derived artifacts cannot be
+     * accidentally written below frames/frames when the source path changes.
+     */
+    internal fun resolveSessionDirectory(sourceFrame: File): File? {
+        val originalDirectory = sourceFrame.parentFile ?: return null
+        if (originalDirectory.name != "original") return null
+        val framesDirectory = originalDirectory.parentFile ?: return null
+        if (framesDirectory.name != "frames") return null
+        return framesDirectory.parentFile
+    }
+
     fun saveFrameArtifacts(
         sourceFrame: File,
         screen: Bitmap,
@@ -30,7 +43,7 @@ object DiagnosticVisualizer {
             val y = roi[1].coerceIn(0, screen.height - 1)
             val width = roi[2].coerceAtLeast(1).coerceAtMost(screen.width - x)
             val height = roi[3].coerceAtLeast(1).coerceAtMost(screen.height - y)
-            val session = sourceFrame.parentFile?.parentFile
+            val session = resolveSessionDirectory(sourceFrame)
                 ?: return mapOf("status" to "failed", "reason" to "session_directory_missing")
             val stem = sourceFrame.nameWithoutExtension
             val minimapDir = File(session, "frames/minimap").apply { mkdirs() }

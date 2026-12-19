@@ -6,7 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class DiagnosticExporterTest {
-    @Test fun reportsTheLatestConfirmedFrameSnapshot() {
+    @Test fun reportsThePersistentFixedViewportCandidateMap() {
         val session = Files.createTempDirectory("nnbbot-map-report").toFile()
         try {
             val image = File(session, "frames/bot_map/map_state.png")
@@ -18,7 +18,7 @@ class DiagnosticExporterTest {
             assertEquals(true, fields["bot_map_state_image_present"])
             assertEquals("frames/bot_map/map_state.png", fields["bot_map_state_image"])
             assertEquals(
-                "NO_CROSS_FRAME_REGISTRATION_LATEST_FRAME_ONLY",
+                "FIXED_VIEWPORT_ONLY_AUTO_ZOOM_NOT_REGISTERED",
                 fields["map_registration_status"]
             )
         } finally {

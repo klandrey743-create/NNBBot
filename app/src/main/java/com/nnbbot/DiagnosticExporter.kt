@@ -20,8 +20,8 @@ object DiagnosticExporter {
         return mapOf(
             "bot_map_state_image_present" to exists,
             "bot_map_state_image" to if (exists) "frames/bot_map/map_state.png" else "",
-            "map_registration_status" to "NO_CROSS_FRAME_REGISTRATION_LATEST_FRAME_ONLY",
-            "map_registration_note" to "map_state.png shows only the latest confirmed minimap frame. Frames are not merged because minimap zoom and position change without registration; amber cells are unverified geometry candidates, not proven walkable floor, and V cells use an unverified brightness heuristic."
+            "map_registration_status" to "FIXED_VIEWPORT_ONLY_AUTO_ZOOM_NOT_REGISTERED",
+            "map_registration_note" to "map_state.png is a cumulative union of candidate cells from confirmed minimap observations in a normalized fixed viewport. Automatic zoom/pan registration is not implemented, so viewport shifts can smear the result. Candidate geometry is not confirmed walkable floor; V cells use an unverified brightness heuristic."
         )
     }
 

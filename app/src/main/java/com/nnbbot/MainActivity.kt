@@ -35,6 +35,7 @@ class MainActivity : Activity() {
             ContextCompat.startForegroundService(this, service)
             DiagnosticStore.event("projection_consent_granted")
             refresh()
+            moveTaskToBack(true)
         } else {
             DiagnosticStore.event("projection_consent_denied")
             status.text = "Захват экрана не разрешён."

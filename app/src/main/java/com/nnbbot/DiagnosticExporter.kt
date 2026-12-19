@@ -24,10 +24,46 @@ object DiagnosticExporter {
                 manifest.put(JSONObject().put("path", file.relativeTo(session).path)
                     .put("bytes", file.length()).put("sha256", sha256(file)))
             }
+            val eventsFile = File(session, "events.jsonl")
+            var eventCount = 0
+            var summary: JSONObject? = null
+            val eventTypes = JSONObject()
+            if (eventsFile.exists()) {
+                eventsFile.forEachLine { line ->
+                    try {
+                        val event = JSONObject(line)
+                        eventCount++
+                        val type = event.optString("event_type", "unknown")
+                        eventTypes.put(type, eventTypes.optInt(type, 0) + 1)
+                        if (type == "capture_session_summary") summary = event.optJSONObject("data")
+                    } catch (_: Throwable) {
+                        eventTypes.put("malformed_event_lines", eventTypes.optInt("malformed_event_lines", 0) + 1)
+                    }
+                }
+            }
+            val frameCount = session.resolve("frames/original").listFiles()
+                ?.count { it.isFile && it.extension.equals("jpg", ignoreCase = true) } ?: 0
+            val captureComplete = summary?.optBoolean("capture_complete", false) ?: false
+            val warnings = JSONArray()
+            if (frameCount == 0) warnings.put("No screen frames were saved.")
+            if (summary == null) warnings.put("Capture summary is missing; the session may not have stopped cleanly.")
+            if (summary != null && frameCount.toLong() < summary!!.optLong("frames_saved", 0L)) {
+                warnings.put("Frame files on disk are fewer than the saved-frame counter.")
+            }
+            if (summary != null && !captureComplete) warnings.put("Capture session is marked incomplete.")
             File(session, "manifest.json").writeText(JSONObject().put("files", manifest).toString(2))
             File(session, "report.json").writeText(JSONObject()
-                .put("session_directory", session.name).put("created_at_utc", DiagnosticStore.utcNow())
-                .put("source_file_count", sourceFiles.size).put("archive_ready", true).toString(2))
+                .put("session_directory", session.name)
+                .put("created_at_utc", DiagnosticStore.utcNow())
+                .put("source_file_count", sourceFiles.size)
+                .put("event_count", eventCount)
+                .put("event_types", eventTypes)
+                .put("frame_count", frameCount)
+                .put("capture_complete", captureComplete)
+                .put("capture_summary", summary ?: JSONObject())
+                .put("warnings", warnings)
+                .put("archive_ready", true)
+                .toString(2))
             val zip = File(root, "${session.name}.zip")
             ZipOutputStream(BufferedOutputStream(FileOutputStream(zip))).use { out ->
                 session.walkTopDown().filter { it.isFile }.forEach { file ->

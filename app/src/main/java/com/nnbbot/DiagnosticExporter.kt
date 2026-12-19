@@ -25,7 +25,7 @@ object DiagnosticExporter {
     @Synchronized fun export(context: Context): File? {
         return try {
             val root = File(context.filesDir, "diagnostics")
-            val session = DiagnosticStore.currentDirectory()
+            val session = DiagnosticStore.freezeForExport()
                 ?: root.listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.lastModified() }
                 ?: return null
             createAnalysisOverview(session)
@@ -106,11 +106,7 @@ object DiagnosticExporter {
                 }
             }
             if (zip.exists() && zip.length() > 0) {
-                val downloadPath = copyToDownloads(context, zip)
-                DiagnosticStore.event("diagnostic_archive_created", mapOf(
-                    "archive" to zip.name, "bytes" to zip.length(), "sha256" to sha256(zip),
-                    "download_path" to downloadPath
-                ))
+                copyToDownloads(context, zip)
                 zip
             } else null
         } catch (t: Throwable) {

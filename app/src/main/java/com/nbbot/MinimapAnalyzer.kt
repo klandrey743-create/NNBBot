@@ -56,7 +56,7 @@ object MinimapAnalyzer {
                 "map_structure" to mapOf(
                     "compass_gold_fraction" to structural?.compassGoldFraction,
                     "left_rail_gold_fraction" to structural?.leftRailGoldFraction,
-                    "right_rail_gold_fraction" to structural?.rightRailGoldFraction
+                    "right_rail_gold_fraction" to structural?.rightRailGoldFraction,\n                    "left_rail_strong_row_coverage" to structural?.leftRailStrongRowCoverage
                 )
             )
             if (presence.presence != MinimapPresence.PRESENT ||
@@ -126,10 +126,31 @@ object MinimapAnalyzer {
                     sample.release()
                 }
             }
+            val railLeft = (width * 0.03).toInt().coerceIn(0, width - 1)
+            val railRight = (width * 0.07).toInt().coerceIn(railLeft + 1, width)
+            val railTop = (height * 0.08).toInt().coerceIn(0, height - 1)
+            val railBottom = (height * 0.92).toInt().coerceIn(railTop + 1, height)
+            val leftRail = gold.submat(Rect(railLeft, railTop, railRight - railLeft, railBottom - railTop))
+            val strongRows = try {
+                var count = 0
+                for (row in 0 until leftRail.rows()) {
+                    val rowMask = leftRail.row(row)
+                    val rowFraction = try {
+                        Core.countNonZero(rowMask).toDouble() / leftRail.cols().toDouble()
+                    } finally {
+                        rowMask.release()
+                    }
+                    if (rowFraction >= 0.35) count++
+                }
+                count.toDouble() / leftRail.rows().toDouble()
+            } finally {
+                leftRail.release()
+            }
             return MinimapPresenceFeatures(
                 compassGoldFraction = fraction(0.43, 0.0, 0.57, 0.07),
                 leftRailGoldFraction = fraction(0.03, 0.08, 0.07, 0.92),
-                rightRailGoldFraction = fraction(0.93, 0.08, 0.97, 0.92)
+                rightRailGoldFraction = fraction(0.93, 0.08, 0.97, 0.92),
+                leftRailStrongRowCoverage = strongRows
             )
         } finally {
             gold.release()

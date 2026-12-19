@@ -42,6 +42,10 @@ class CaptureService : Service() {
     private var projectionCallback: MediaProjection.Callback? = null
     private var lastFrameAt = 0L
     private var lastHeartbeatAt = 0L
+    private var captureWidth = 0
+    private var captureHeight = 0
+    @Volatile private var surfaceRecoveryResult = "NOT_ATTEMPTED"
+    private val surfaceRecoveryAttempted = AtomicBoolean(false)
     @Volatile private var paused = false
     private val processing = AtomicBoolean(false)
     private val engine = BotEngine()
@@ -92,6 +96,10 @@ class CaptureService : Service() {
         paused = false
         lastFrameAt = 0L
         lastHeartbeatAt = 0L
+        captureWidth = 0
+        captureHeight = 0
+        surfaceRecoveryResult = "NOT_ATTEMPTED"
+        surfaceRecoveryAttempted.set(false)
         resetCaptureStats()
         getSharedPreferences("runtime", MODE_PRIVATE).edit()
             .putBoolean("capture_active", false)
@@ -132,6 +140,8 @@ class CaptureService : Service() {
             val width = metrics.widthPixels
             val height = metrics.heightPixels
             if (width <= 0 || height <= 0) throw IllegalStateException("Invalid capture size: ${width}x${height}")
+            captureWidth = width
+            captureHeight = height
 
             captureThread = HandlerThread("NNBBot-Capture").also { it.start() }
             captureHandler = Handler(captureThread!!.looper)
@@ -300,10 +310,71 @@ class CaptureService : Service() {
         if (healthMonitor.markStalledIfNeeded(now)) {
             getSharedPreferences("runtime", MODE_PRIVATE).edit().putString("capture_health", "STALLED").apply()
             DiagnosticStore.event("capture_stalled", captureStats(now) + mapOf("stall_timeout_ms" to STALL_TIMEOUT_MS))
+            if (!surfaceRecoveryAttempted.get()) {
+                recoverCaptureSurface(now)
+            } else {
+                DiagnosticStore.event("capture_stalled_after_surface_recovery", captureStats(now))
+            }
+        } else {
+            val health = healthMonitor.snapshot(now)
+            if (health.stalled && surfaceRecoveryResult == "SUCCEEDED" && health.lastFrameAgeMs >= STALL_TIMEOUT_MS * 2L) {
+                surfaceRecoveryResult = "FAILED_TO_RESTORE_STREAM"
+                getSharedPreferences("runtime", MODE_PRIVATE).edit().putString("capture_health", "STALLED").apply()
+                DiagnosticStore.event("capture_recovery_did_not_restore_frames", captureStats(now))
+            }
         }
         if (lastHeartbeatAt == 0L || now - lastHeartbeatAt >= HEARTBEAT_INTERVAL_MS) {
             lastHeartbeatAt = now
             DiagnosticStore.event("capture_heartbeat", captureStats(now))
+        }
+    }
+
+    private fun recoverCaptureSurface(now: Long) {
+        if (!surfaceRecoveryAttempted.compareAndSet(false, true)) return
+        val activeDisplay = display
+        val oldReader = reader
+        val handler = captureHandler
+        if (activeDisplay == null || oldReader == null || handler == null || captureWidth <= 0 || captureHeight <= 0) {
+            surfaceRecoveryResult = "FAILED_MISSING_CAPTURE_RESOURCES"
+            DiagnosticStore.event("capture_surface_recovery_failed", mapOf("reason" to "missing_capture_resources"))
+            return
+        }
+
+        getSharedPreferences("runtime", MODE_PRIVATE).edit().putString("capture_health", "RECOVERING").apply()
+        DiagnosticStore.event("capture_surface_recovery_started", captureStats(now))
+        val replacement = try {
+            ImageReader.newInstance(captureWidth, captureHeight, PixelFormat.RGBA_8888, IMAGE_READER_MAX_IMAGES)
+        } catch (t: Throwable) {
+            surfaceRecoveryResult = "FAILED_CREATE_READER"
+            DiagnosticStore.event("capture_surface_recovery_failed", mapOf(
+                "reason" to "reader_creation", "error" to t.javaClass.simpleName
+            ))
+            getSharedPreferences("runtime", MODE_PRIVATE).edit().putString("capture_health", "STALLED").apply()
+            return
+        }
+
+        try {
+            replacement.setOnImageAvailableListener({ onImageAvailable(it) }, handler)
+            activeDisplay.setSurface(replacement.surface)
+            reader = replacement
+            surfaceRecoveryResult = "SUCCEEDED"
+            DiagnosticStore.event("capture_surface_recovery_succeeded", mapOf(
+                "width" to captureWidth, "height" to captureHeight
+            ))
+            // Release the detached reader on the same handler after any in-flight callback completes.
+            val cleanup = Runnable {
+                try { oldReader.setOnImageAvailableListener(null, null) } catch (_: Throwable) {}
+                try { oldReader.close() } catch (_: Throwable) {}
+            }
+            if (!handler.post(cleanup)) cleanup.run()
+        } catch (t: Throwable) {
+            try { replacement.setOnImageAvailableListener(null, null) } catch (_: Throwable) {}
+            try { replacement.close() } catch (_: Throwable) {}
+            surfaceRecoveryResult = "FAILED_SET_SURFACE"
+            DiagnosticStore.event("capture_surface_recovery_failed", mapOf(
+                "reason" to "set_surface", "error" to t.javaClass.simpleName, "message" to (t.message ?: "")
+            ))
+            getSharedPreferences("runtime", MODE_PRIVATE).edit().putString("capture_health", "STALLED").apply()
         }
     }
 
@@ -325,7 +396,8 @@ class CaptureService : Service() {
             "active_duration_ms" to health.activeDurationMs,
             "paused_duration_ms" to health.pausedDurationMs,
             "last_saved_frame_age_ms" to health.lastFrameAgeMs,
-            "health_stalled" to health.stalled
+            "health_stalled" to health.stalled,
+            "surface_recovery_result" to surfaceRecoveryResult
         )
     }
 

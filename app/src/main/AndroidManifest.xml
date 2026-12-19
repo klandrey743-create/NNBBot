@@ -14,7 +14,7 @@
         <service android:name=".OverlayControllerService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-visible floating controller for a user-started screen observation session"/>
         </service>
-        <service android:name=".NnbAccessibilityService" android:label="NNBBot gesture control" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="false">
+        <service android:name=".NnbAccessibilityService" android:label="NNBBot gesture control" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_service_config"/>
         </service>

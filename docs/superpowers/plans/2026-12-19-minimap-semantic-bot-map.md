@@ -91,3 +91,16 @@
 - One classifier assertion was corrected after the first GREEN attempt: the expected row omitted an explored, bright cell at x=3. The implementation correctly marked it visible.
 - No Robolectric dependency was added. Android Canvas/Bitmap output is compiled by CI; actual PNG appearance remains a device-diagnostic verification item.
 - Registration, player tracking, walkability, route planning, and device verification remain explicitly out of scope.
+
+
+### Task 5: Корректные метаданные экспорта карты
+
+**Files:**
+- Modify: `app/src/main/java/com/nbbot/DiagnosticExporter.kt`
+- Create: `app/src/test/java/com/nbbot/DiagnosticExporterTest.kt`
+
+- [x] Добавить отчётные поля наличия/пути `map_state.png` и статуса регистрации фиксированного viewport.
+- [x] Отделить per-frame overlay от session-level map snapshot в `report.json`.
+- [x] Проверить сценарии наличия и отсутствия PNG unit-тестами.
+- [x] Повторно запустить unit tests, lint и debug APK build (CI run #180 — success).
+

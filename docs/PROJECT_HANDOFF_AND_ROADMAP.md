@@ -188,3 +188,16 @@ https://github.com/klandrey743-create/NNBBot/actions/runs/50507580652
 Unit tests, lint и сборка development APK завершились успешно. Release signing пропущен, так как изменения находятся в feature-ветке. Физическая проверка нового APK и визуальная проверка PNG ещё не выполнены.
 
 Следующий этап — проверить новый `map_state.png` на реальной диагностической сессии и откалибровать яркость/геометрию. Только затем переходить к регистрации карты и отслеживанию игрока.
+
+
+## 14. Отчётность собственной карты (19.12.2026)
+
+После появления `frames/bot_map/map_state.png` обновлён `DiagnosticExporter`:
+- PNG включается в общий список файлов и manifest с размером и SHA-256.
+- `report.json` теперь содержит `bot_map_state_image_present`, `bot_map_state_image`, `map_registration_status`, `map_registration_note` и `visible_mask_semantics`.
+- Отчёт отличает per-frame JPEG overlays от session-level снимка фиксированного viewport; он не называет последний глобальной картой.
+- Добавлены unit-тесты наличия/отсутствия map_state.png в отчётных метаданных.
+
+CI run #180 прошёл успешно: unit tests, lint и development APK build. Artifact `NNBBot-development-apk`, ID `17317469510`. Release signing не запускался, так как ветка не main.
+
+Перед следующей итерацией нужно получить новую запись с устройства и визуально проверить `map_state.png` вместе с исходными кадрами.

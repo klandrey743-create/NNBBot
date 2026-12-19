@@ -25,18 +25,18 @@ class BotEngine {
         val confirmedMinimap = presence == MinimapPresence.PRESENT.name &&
             confidence >= MinimapPresenceClassifier.MIN_ACCEPT_CONFIDENCE &&
             analysis["status"] == "features_extracted"
-        val currentGeometryCells = if (confirmedMinimap) explorationMap.observe(analysis) else 0
+        val newCells = if (confirmedMinimap) explorationMap.observe(analysis) else 0
         snapshot = BotSnapshot(
             screen = if (confirmedMinimap) ScreenState.MINIMAP_OPEN else ScreenState.UNKNOWN,
             mode = RunMode.OBSERVE,
             confidence = if (confirmedMinimap) confidence else 0.0,
             lastEvent = when {
-                confirmedMinimap && currentGeometryCells > 0 -> "minimap_geometry_snapshot_updated"
-                confirmedMinimap -> "minimap_confirmed_with_empty_geometry"
+                confirmedMinimap && newCells > 0 -> "minimap_geometry_updated"
+                confirmedMinimap -> "minimap_confirmed_without_new_geometry"
                 presence == MinimapPresence.ABSENT.name -> "minimap_not_present"
                 else -> "minimap_presence_unverified"
             },
-            candidateFeatureCount = currentGeometryCells,
+            candidateFeatureCount = newCells,
             mapObservations = explorationMap.observationCount
         )
         DiagnosticStore.event("engine_observation", mapOf(
@@ -46,7 +46,7 @@ class BotEngine {
             "analysis_status" to (analysis["status"] ?: "missing"),
             "map_presence" to (presence ?: MinimapPresence.UNKNOWN.name),
             "map_presence_confidence" to confidence,
-            "current_geometry_cells" to currentGeometryCells,
+            "new_geometry_cells" to newCells,
             "map_observations" to snapshot.mapObservations,
             "map_summary" to explorationMap.summary()
         ))
@@ -61,18 +61,15 @@ class BotEngine {
 }
 
 /**
- * Stores only the latest confirmed minimap frame.
- *
- * The game changes minimap zoom and viewport position while exploring. Until
- * frames are registered into a common coordinate system, unioning their masks
- * creates a false, smeared map. This snapshot is therefore intentionally
- * frame-local; it is not cumulative exploration memory or a world map.
+ * Persistent union of candidate floor cells in the fixed minimap viewport.
+ * This is not yet a world-coordinate map: zoom/pan registration and semantic
+ * walkability classification are deliberately not claimed.
  */
 class ExplorationMap(private val gridSize: Int = MinimapGeometryExtractor.GRID_SIZE) {
-    private val candidate = BooleanArray(gridSize * gridSize)
+    private val hits = IntArray(gridSize * gridSize)
     private val visibleNow = BooleanArray(gridSize * gridSize)
     private var observations = 0
-    private var currentCandidateCells = 0
+    private var totalCandidateHits = 0
     val observationCount: Int get() = observations
 
     @Synchronized
@@ -94,9 +91,6 @@ class ExplorationMap(private val gridSize: Int = MinimapGeometryExtractor.GRID_S
         if (sourceWidth == 0 || exploredRows.any { row ->
             row.length != sourceWidth || row.any { it != '0' && it != '1' }
         }) return 0
-        // An all-empty mask is not useful geometry evidence. Do not let a
-        // transient extraction miss erase the last confirmed non-empty view.
-        if (exploredRows.all { row -> row.all { it == '0' } }) return 0
 
         val rawVisibleRows = geometry["visible_mask_rows"] as? List<*>
         val visibleRows = if (rawVisibleRows == null) {
@@ -114,31 +108,31 @@ class ExplorationMap(private val gridSize: Int = MinimapGeometryExtractor.GRID_S
             }
         }
 
-        // Replace, do not union: source and target coordinates are only the
-        // current minimap viewport, whose scale and offset can change.
-        candidate.fill(false)
-        visibleNow.fill(false)
         observations++
+        visibleNow.fill(false)
+        var newCells = 0
         for (sourceY in 0 until sourceHeight) {
             for (sourceX in 0 until sourceWidth) {
                 val targetX = (sourceX * gridSize / sourceWidth).coerceIn(0, gridSize - 1)
                 val targetY = (sourceY * gridSize / sourceHeight).coerceIn(0, gridSize - 1)
                 val index = targetY * gridSize + targetX
                 if (exploredRows[sourceY][sourceX] == '1') {
-                    candidate[index] = true
+                    if (hits[index] == 0) newCells++
+                    hits[index] = (hits[index] + 1).coerceAtMost(100_000)
+                    totalCandidateHits++
                     if (visibleRows[sourceY][sourceX] == '1') visibleNow[index] = true
                 }
             }
         }
-        currentCandidateCells = candidate.count { it }
-        return currentCandidateCells
+        return newCells
     }
 
     @Synchronized
     fun summary(): Map<String, Any> {
+        val occupied = hits.indices.count { hits[it] > 0 }
         val rows = (0 until gridSize).map { y ->
             buildString(gridSize) {
-                for (x in 0 until gridSize) append(if (candidate[y * gridSize + x]) '1' else '0')
+                for (x in 0 until gridSize) append(if (hits[y * gridSize + x] > 0) '1' else '0')
             }
         }
         val states = (0 until gridSize).map { y ->
@@ -147,24 +141,24 @@ class ExplorationMap(private val gridSize: Int = MinimapGeometryExtractor.GRID_S
                     val index = y * gridSize + x
                     append(when {
                         visibleNow[index] -> 'V'
-                        candidate[index] -> 'E'
+                        hits[index] > 0 -> 'E'
                         else -> 'U'
                     })
                 }
             }
         }
         return mapOf(
-            "kind" to "latest_confirmed_minimap_snapshot",
+            "kind" to "persistent_fixed_viewport_minimap_candidate",
             "coordinate_space" to "normalized_minimap_viewport",
             "world_map_ready" to false,
-            "registration_status" to "NO_CROSS_FRAME_REGISTRATION_LATEST_FRAME_ONLY",
-            "merge_policy" to "REPLACE_WITH_LATEST_CONFIRMED_FRAME",
-            "semantic_result" to "GEOMETRY_CANDIDATE_UNVERIFIED",
+            "registration_status" to "FIXED_VIEWPORT_ONLY_AUTO_ZOOM_NOT_REGISTERED",
+            "merge_policy" to "UNION_CANDIDATE_CELLS_FIXED_VIEWPORT_APPROXIMATE",
+            "semantic_result" to "BRIGHTNESS_HEURISTIC_UNVERIFIED",
             "grid_size" to gridSize,
             "observations" to observations,
-            "occupied_cells" to currentCandidateCells,
-            "candidate_cells" to currentCandidateCells,
+            "occupied_cells" to occupied,
             "visible_cells" to visibleNow.count { it },
+            "total_candidate_hits" to totalCandidateHits,
             "mask_rows" to rows,
             "state_rows" to states
         )

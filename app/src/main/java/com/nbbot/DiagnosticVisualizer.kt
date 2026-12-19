@@ -146,7 +146,7 @@ object DiagnosticVisualizer {
             textSize = 11f
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         }
-        canvas.drawText("BOT MAP · FIXED MINIMAP VIEW", 7f, 20f, text)
+        canvas.drawText("LATEST CONFIRMED MINIMAP FRAME", 7f, 20f, text)
 
         val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -174,7 +174,7 @@ object DiagnosticVisualizer {
         text.textSize = 9f
         val legend = listOf(
             Triple(Color.rgb(31, 39, 49), "UNKNOWN", 7f),
-            Triple(Color.rgb(156, 119, 69), "EXPLORED", mapWidth * 0.34f),
+            Triple(Color.rgb(156, 119, 69), "CANDIDATE", mapWidth * 0.34f),
             Triple(Color.rgb(58, 174, 197), "VISIBLE", mapWidth * 0.69f)
         )
         legend.forEach { (color, label, left) ->
@@ -184,7 +184,7 @@ object DiagnosticVisualizer {
         }
         text.textSize = 8f
         text.color = Color.LTGRAY
-        canvas.drawText("NOT A REGISTERED WORLD MAP", 7f, bitmap.height - 5f, text)
+        canvas.drawText("NO CROSS-FRAME REGISTRATION", 7f, bitmap.height - 5f, text)
         return bitmap
     }
 

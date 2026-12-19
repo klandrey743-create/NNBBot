@@ -448,6 +448,7 @@ class CaptureService : Service() {
 
         getSharedPreferences("runtime", MODE_PRIVATE).edit()
             .putBoolean("capture_active", false).putBoolean("capture_paused", false)
+            .putString(PREF_SESSION_STATE, SESSION_STATE_FINALIZING)
             .putString("capture_health", when {
                 systemStopped -> "PROJECTION_STOPPED"
                 complete -> "COMPLETE"
@@ -559,6 +560,7 @@ class CaptureService : Service() {
         const val PREF_SESSION_DIRECTORY = "diagnostic_session_directory"
         const val SESSION_STATE_IDLE = "IDLE"
         const val SESSION_STATE_RECORDING = "RECORDING"
+        const val SESSION_STATE_FINALIZING = "FINALIZING"
         const val SESSION_STATE_READY = "READY"
         const val SESSION_STATE_UPLOADING = "UPLOADING"
         const val SESSION_STATE_UPLOADED = "UPLOADED"

@@ -204,6 +204,7 @@ class OverlayControllerService : Service() {
             val color = when (state) {
                 CaptureService.SESSION_STATE_RECORDING -> Color.rgb(255, 193, 7)
                 CaptureService.SESSION_STATE_UPLOADED -> Color.rgb(46, 204, 113)
+                CaptureService.SESSION_STATE_FINALIZING,
                 CaptureService.SESSION_STATE_READY,
                 CaptureService.SESSION_STATE_UPLOADING,
                 CaptureService.SESSION_STATE_UPLOAD_FAILED -> Color.rgb(244, 67, 54)
@@ -213,6 +214,7 @@ class OverlayControllerService : Service() {
             contentDescription = when (state) {
                 CaptureService.SESSION_STATE_RECORDING -> "Жёлтый индикатор: лог записывается"
                 CaptureService.SESSION_STATE_UPLOADED -> "Зелёный индикатор: лог отправлен в GitHub"
+                CaptureService.SESSION_STATE_FINALIZING -> "Красный индикатор: запись остановлена, файлы подготавливаются"
                 CaptureService.SESSION_STATE_READY,
                 CaptureService.SESSION_STATE_UPLOADING,
                 CaptureService.SESSION_STATE_UPLOAD_FAILED -> "Красный индикатор: запись остановлена, лог ещё не отправлен"

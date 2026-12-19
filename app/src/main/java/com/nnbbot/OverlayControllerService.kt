@@ -9,23 +9,33 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import java.io.File
 
 class OverlayControllerService : Service() {
     private var wm: WindowManager? = null
     private var panel: View? = null
     private var params: WindowManager.LayoutParams? = null
     private var playButton: TextView? = null
+    private var uploadButton: TextView? = null
+    private var uploadIndicator: TextView? = null
     private val runtimePrefs by lazy { getSharedPreferences("runtime", MODE_PRIVATE) }
     private val runtimeListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "capture_active" || key == "capture_paused") refreshPlayButton()
+        if (key == CaptureService.PREF_SESSION_STATE ||
+            key == CaptureService.PREF_SESSION_DIRECTORY ||
+            key == "capture_active"
+        ) refreshUploadButton()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -55,33 +65,38 @@ class OverlayControllerService : Service() {
     private fun attachPanel() {
         if (panel != null) return
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val row = LinearLayout(this).apply {
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(4), dp(4), dp(4), dp(3))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(7).toFloat()
+                setColor(Color.argb(218, 22, 25, 31))
+            }
+        }
+
+        val controlsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(1), dp(2), dp(1))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(5).toFloat()
-                setColor(Color.argb(210, 22, 25, 31))
-            }
         }
         val drag = TextView(this).apply {
             text = "⋮"
-            textSize = 10f
+            textSize = 18f
             includeFontPadding = false
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 0)
             setOnTouchListener(DragListener())
             contentDescription = "Переместить панель"
         }
-        row.addView(drag, LinearLayout.LayoutParams(dp(8), dp(16)).apply {
-            marginEnd = dp(1)
+        controlsRow.addView(drag, LinearLayout.LayoutParams(dp(12), dp(32)).apply {
+            marginEnd = dp(3)
         })
 
         fun addButton(label: String, description: String, click: () -> Unit): TextView {
             val button = TextView(this).apply {
                 text = label
-                textSize = 10f
+                textSize = 16f
                 includeFontPadding = false
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
@@ -89,19 +104,19 @@ class OverlayControllerService : Service() {
                 minWidth = 0
                 minHeight = 0
                 background = GradientDrawable().apply {
-                    cornerRadius = dp(3).toFloat()
-                    setColor(Color.argb(65, 255, 255, 255))
+                    cornerRadius = dp(5).toFloat()
+                    setColor(Color.argb(72, 255, 255, 255))
                 }
                 contentDescription = description
                 setOnClickListener { click() }
             }
-            row.addView(button, LinearLayout.LayoutParams(dp(18), dp(16)).apply {
-                marginEnd = dp(2)
+            controlsRow.addView(button, LinearLayout.LayoutParams(dp(36), dp(32)).apply {
+                marginEnd = dp(3)
             })
             return button
         }
 
-        playButton = addButton("▶", "Запуск или пауза") {
+        playButton = addButton("▶", "Запустить или приостановить запись") {
             val prefs = getSharedPreferences("runtime", MODE_PRIVATE)
             if (!prefs.getBoolean("capture_active", false)) {
                 startActivity(Intent(this, MainActivity::class.java).apply {
@@ -110,17 +125,54 @@ class OverlayControllerService : Service() {
                 })
             } else {
                 val paused = !prefs.getBoolean("capture_paused", false)
-                startService(Intent(this, CaptureService::class.java).setAction(if (paused) CaptureService.PAUSE else CaptureService.RESUME))
+                startService(Intent(this, CaptureService::class.java).setAction(
+                    if (paused) CaptureService.PAUSE else CaptureService.RESUME
+                ))
             }
             refreshPlayButton()
         }
-        addButton("■", "Остановить захват") {
+        addButton("■", "Остановить запись и закрыть текущую сессию") {
             startService(Intent(this, CaptureService::class.java).setAction(CaptureService.STOP))
         }
-        addButton("×", "Закрыть панель") {
+        addButton("×", "Остановить запись и закрыть панель") {
             startService(Intent(this, CaptureService::class.java).setAction(CaptureService.STOP))
             stopSelf()
         }
+        container.addView(controlsRow)
+
+        val uploadRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        uploadButton = TextView(this).apply {
+            text = "ОТПРАВИТЬ"
+            textSize = 9f
+            includeFontPadding = false
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(3), 0, dp(3), 0)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(4).toFloat()
+                setColor(Color.argb(88, 255, 255, 255))
+            }
+            contentDescription = "Вручную отправить завершённую диагностическую сессию в GitHub"
+            setOnClickListener { uploadCurrentSession() }
+        }
+        uploadRow.addView(uploadButton, LinearLayout.LayoutParams(dp(88), dp(16)).apply {
+            marginEnd = dp(3)
+        })
+
+        uploadIndicator = TextView(this).apply {
+            text = "●"
+            textSize = 13f
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+            contentDescription = "Индикатор состояния диагностической записи"
+        }
+        uploadRow.addView(uploadIndicator, LinearLayout.LayoutParams(dp(14), dp(16)))
+        container.addView(uploadRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(20)
+        ).apply { topMargin = dp(2) })
 
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else @Suppress("DEPRECATION") (WindowManager.LayoutParams.TYPE_PHONE)
@@ -129,7 +181,12 @@ class OverlayControllerService : Service() {
             type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.END; x = 12; y = 220 }
-        try { wm?.addView(row, params); panel = row } catch (t: Throwable) {
+        try {
+            wm?.addView(container, params)
+            panel = container
+            refreshPlayButton()
+            refreshUploadButton()
+        } catch (t: Throwable) {
             DiagnosticStore.event("overlay_attach_failed", mapOf("error" to t.javaClass.simpleName))
         }
     }
@@ -140,6 +197,84 @@ class OverlayControllerService : Service() {
         playButton?.text = if (active && !paused) "Ⅱ" else "▶"
     }
 
+    private fun refreshUploadButton() {
+        val state = runtimePrefs.getString(CaptureService.PREF_SESSION_STATE, CaptureService.SESSION_STATE_IDLE)
+            ?: CaptureService.SESSION_STATE_IDLE
+        uploadIndicator?.apply {
+            val color = when (state) {
+                CaptureService.SESSION_STATE_RECORDING -> Color.rgb(255, 193, 7)
+                CaptureService.SESSION_STATE_UPLOADED -> Color.rgb(46, 204, 113)
+                CaptureService.SESSION_STATE_READY,
+                CaptureService.SESSION_STATE_UPLOADING,
+                CaptureService.SESSION_STATE_UPLOAD_FAILED -> Color.rgb(244, 67, 54)
+                else -> Color.GRAY
+            }
+            setTextColor(color)
+            contentDescription = when (state) {
+                CaptureService.SESSION_STATE_RECORDING -> "Жёлтый индикатор: лог записывается"
+                CaptureService.SESSION_STATE_UPLOADED -> "Зелёный индикатор: лог отправлен в GitHub"
+                CaptureService.SESSION_STATE_READY,
+                CaptureService.SESSION_STATE_UPLOADING,
+                CaptureService.SESSION_STATE_UPLOAD_FAILED -> "Красный индикатор: запись остановлена, лог ещё не отправлен"
+                else -> "Индикатор: нет активной диагностической сессии"
+            }
+        }
+        uploadButton?.apply {
+            text = when (state) {
+                CaptureService.SESSION_STATE_UPLOADING -> "ОТПРАВКА…"
+                CaptureService.SESSION_STATE_UPLOADED -> "ОТПРАВЛЕНО"
+                else -> "ОТПРАВИТЬ"
+            }
+            isEnabled = state == CaptureService.SESSION_STATE_READY ||
+                state == CaptureService.SESSION_STATE_UPLOAD_FAILED
+            alpha = if (isEnabled) 1f else 0.62f
+        }
+    }
+
+    private fun uploadCurrentSession() {
+        if (runtimePrefs.getBoolean("capture_active", false)) {
+            Toast.makeText(this, "Сначала останови запись кнопкой ■.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val state = runtimePrefs.getString(CaptureService.PREF_SESSION_STATE, CaptureService.SESSION_STATE_IDLE)
+        if (state == CaptureService.SESSION_STATE_UPLOADED) {
+            Toast.makeText(this, "Эта сессия уже отправлена.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (state != CaptureService.SESSION_STATE_READY && state != CaptureService.SESSION_STATE_UPLOAD_FAILED) {
+            Toast.makeText(this, "Нет завершённой сессии для отправки.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!UploadConfigStore.isConfigured(this)) {
+            Toast.makeText(this, "Сначала настрой GitHub в приложении NNBBot.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val path = runtimePrefs.getString(CaptureService.PREF_SESSION_DIRECTORY, null)
+        val sessionDirectory = path?.let(::File)
+        if (sessionDirectory == null || !sessionDirectory.isDirectory) {
+            Toast.makeText(this, "Папка последней сессии не найдена.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        runtimePrefs.edit().putString(CaptureService.PREF_SESSION_STATE, CaptureService.SESSION_STATE_UPLOADING).apply()
+        refreshUploadButton()
+        Thread {
+            val uploaded = GitHubUploader.upload(this, sessionDirectory)
+            runtimePrefs.edit().putString(
+                CaptureService.PREF_SESSION_STATE,
+                if (uploaded) CaptureService.SESSION_STATE_UPLOADED else CaptureService.SESSION_STATE_UPLOAD_FAILED
+            ).apply()
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(
+                    this,
+                    if (uploaded) "Сессия отправлена в GitHub." else "Не удалось отправить сессию. Нажми ОТПРАВИТЬ ещё раз.",
+                    Toast.LENGTH_LONG
+                ).show()
+                refreshUploadButton()
+            }
+        }.start()
+    }
+
     private inner class DragListener : View.OnTouchListener {
         private var x = 0
         private var y = 0
@@ -148,7 +283,13 @@ class OverlayControllerService : Service() {
         override fun onTouch(v: View, event: MotionEvent): Boolean {
             val p = params ?: return false
             when (event.action) {
-                MotionEvent.ACTION_DOWN -> { x = p.x; y = p.y; rawX = event.rawX; rawY = event.rawY; return true }
+                MotionEvent.ACTION_DOWN -> {
+                    x = p.x
+                    y = p.y
+                    rawX = event.rawX
+                    rawY = event.rawY
+                    return true
+                }
                 MotionEvent.ACTION_MOVE -> {
                     p.x = (x - (event.rawX - rawX).toInt()).coerceAtLeast(0)
                     p.y = (y + (event.rawY - rawY).toInt()).coerceAtLeast(0)

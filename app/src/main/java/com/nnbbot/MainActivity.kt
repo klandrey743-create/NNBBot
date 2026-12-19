@@ -105,9 +105,8 @@ class MainActivity : Activity() {
         body.addView(button("Остановить сессию") {
             startService(Intent(this, CaptureService::class.java).setAction(CaptureService.STOP))
         })
-        body.addView(button("Создать папку диагностики") { createDiagnosticFolder() })
         body.addView(TextView(this).apply {
-            text = "Автоматическая отправка в приватный GitHub-репозиторий"
+            text = "Настройка ручной отправки в приватный GitHub"
             textSize = 18f
             setPadding(0, 24, 0, 8)
         })
@@ -115,6 +114,11 @@ class MainActivity : Activity() {
         token = EditText(this).apply { hint = "Fine-grained GitHub token"; inputType = 129; setSingleLine(true) }
         body.addView(repo)
         body.addView(token)
+        body.addView(TextView(this).apply {
+            text = "Отправка не выполняется автоматически. После остановки записи нажми «ОТПРАВИТЬ» в плавающей панели."
+            textSize = 12f
+            setPadding(0, 0, 0, 8)
+        })
         body.addView(button("Сохранить токен и репозиторий") {
             val name = repo.text.toString().trim()
             val secret = token.text.toString()
@@ -144,28 +148,6 @@ class MainActivity : Activity() {
         setContentView(scroll, ViewGroup.LayoutParams(-1, -1))
     }
 
-
-    private fun createDiagnosticFolder() {
-        status.text = "Готовлю папку диагностической сессии..."
-        Thread {
-            val sessionDirectory = DiagnosticExporter.export(this)
-            var uploadMessage: String? = null
-            if (sessionDirectory != null && UploadConfigStore.isConfigured(this)) {
-                uploadMessage = if (GitHubUploader.upload(this, sessionDirectory)) {
-                    "Все файлы сессии отправлены в приватный GitHub."
-                } else {
-                    "Папка сохранена локально, но отправка в GitHub не удалась. Проверь подключение."
-                }
-            }
-            runOnUiThread {
-                status.text = when {
-                    sessionDirectory == null -> "Не удалось подготовить папку диагностики. Проверь журнал."
-                    uploadMessage != null -> "Папка сессии: ${sessionDirectory.absolutePath}\n$uploadMessage"
-                    else -> "Папка сессии сохранена: ${sessionDirectory.absolutePath}\nGitHub не настроен: загружу данные после настройки подключения."
-                }
-            }
-        }.start()
-    }
 
     private fun checkForUpdates() {
         if (updateCheckRunning) return

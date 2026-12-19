@@ -22,12 +22,6 @@ import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
-import androidx.work.Constraints
-import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.workDataOf
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -107,6 +101,8 @@ class CaptureService : Service() {
             .putBoolean("capture_active", false)
             .putBoolean("capture_paused", false)
             .putString("capture_health", "STARTING")
+            .putString(PREF_SESSION_STATE, SESSION_STATE_IDLE)
+            .remove(PREF_SESSION_DIRECTORY)
             .apply()
 
         createNotificationChannel()
@@ -152,6 +148,7 @@ class CaptureService : Service() {
 
             // Initialize diagnostics before createVirtualDisplay can emit its first frame.
             DiagnosticStore.beginSession(width, height, Build.MODEL ?: "unknown", Build.VERSION.SDK_INT)
+            DiagnosticStore.currentDirectory()?.let { storeSessionState(SESSION_STATE_RECORDING, it) }
             healthMonitor.start(SystemClock.elapsedRealtime())
             getSharedPreferences("runtime", MODE_PRIVATE).edit()
                 .putString("capture_health", "WAITING_FOR_FRAMES").apply()
@@ -208,7 +205,8 @@ class CaptureService : Service() {
             val sessionDirectory = if (DiagnosticStore.currentDirectory() != null) {
                 DiagnosticExporter.export(this)
             } else null
-            if (sessionDirectory != null && UploadConfigStore.isConfigured(this)) enqueueUpload(sessionDirectory)
+            if (sessionDirectory != null) storeSessionState(SESSION_STATE_READY, sessionDirectory)
+            else storeSessionState(SESSION_STATE_FAILED)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -486,20 +484,18 @@ class CaptureService : Service() {
 
         if (finalize) {
             val sessionDirectory = DiagnosticExporter.export(this)
-            if (sessionDirectory != null && UploadConfigStore.isConfigured(this)) enqueueUpload(sessionDirectory)
+            if (sessionDirectory != null) storeSessionState(SESSION_STATE_READY, sessionDirectory)
+            else storeSessionState(SESSION_STATE_FAILED)
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
-    private fun enqueueUpload(sessionDirectory: java.io.File) {
-        val request = OneTimeWorkRequestBuilder<DiagnosticsUploadWorker>()
-            .setInputData(workDataOf(DiagnosticsUploadWorker.KEY_SESSION_DIRECTORY to sessionDirectory.absolutePath))
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
-            .build()
-        WorkManager.getInstance(this).enqueueUniqueWork(
-            "nnbbot-upload-${sessionDirectory.name}", ExistingWorkPolicy.KEEP, request
-        )
+    private fun storeSessionState(state: String, sessionDirectory: java.io.File? = null) {
+        val editor = getSharedPreferences("runtime", MODE_PRIVATE).edit()
+            .putString(PREF_SESSION_STATE, state)
+        if (sessionDirectory != null) editor.putString(PREF_SESSION_DIRECTORY, sessionDirectory.absolutePath)
+        editor.apply()
     }
 
     private fun setInactiveHealth(value: String) {
@@ -559,6 +555,15 @@ class CaptureService : Service() {
         const val RESUME = "com.nnbbot.capture.RESUME"
         const val RESULT_CODE = "projection_result_code"
         const val RESULT_DATA = "projection_result_data"
+        const val PREF_SESSION_STATE = "diagnostic_session_state"
+        const val PREF_SESSION_DIRECTORY = "diagnostic_session_directory"
+        const val SESSION_STATE_IDLE = "IDLE"
+        const val SESSION_STATE_RECORDING = "RECORDING"
+        const val SESSION_STATE_READY = "READY"
+        const val SESSION_STATE_UPLOADING = "UPLOADING"
+        const val SESSION_STATE_UPLOADED = "UPLOADED"
+        const val SESSION_STATE_UPLOAD_FAILED = "UPLOAD_FAILED"
+        const val SESSION_STATE_FAILED = "FAILED"
         private const val CHANNEL = "nnbbot_capture"
         private const val NOTIFICATION_ID = 401
         private const val FRAME_INTERVAL_MS = 1_800L

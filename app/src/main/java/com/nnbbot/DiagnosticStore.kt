@@ -18,12 +18,14 @@ object DiagnosticStore {
     private val sequence = AtomicLong(0)
     private val frameSequence = AtomicLong(0)
     @Volatile private var directory: File? = null
+    @Volatile private var frozenForExport = false
     private var startElapsed = 0L
 
     fun initialize(context: Context) { app = context.applicationContext; initialized = true }
 
     @Synchronized fun clearCurrentSession() {
         directory = null
+        frozenForExport = false
         startElapsed = 0L
         sequence.set(0)
         frameSequence.set(0)
@@ -32,6 +34,7 @@ object DiagnosticStore {
     @Synchronized fun beginSession(width: Int, height: Int, model: String, sdk: Int) {
         val id = "session-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + "-" + (System.nanoTime() % 100000)
         directory = File(app.filesDir, "diagnostics/$id").apply { mkdirs() }
+        frozenForExport = false
         startElapsed = SystemClock.elapsedRealtime()
         sequence.set(0)
         frameSequence.set(0)
@@ -43,7 +46,7 @@ object DiagnosticStore {
     }
 
     @Synchronized fun event(type: String, data: Map<String, Any?> = emptyMap()) {
-        if (!initialized) return
+        if (!initialized || frozenForExport) return
         val dir = directory ?: File(app.filesDir, "diagnostics/bootstrap").apply { mkdirs() }
         dir.mkdirs()
         val number = sequence.incrementAndGet()
@@ -56,6 +59,7 @@ object DiagnosticStore {
     }
 
     @Synchronized fun recordFrame(bitmap: Bitmap, elapsed: Long): File? {
+        if (frozenForExport) return null
         val dir = directory ?: return null
         val frames = File(dir, "frames/original").apply { mkdirs() }
         val frameNumber = frameSequence.incrementAndGet()
@@ -97,6 +101,12 @@ object DiagnosticStore {
     private const val MAX_FRAMES = 120
     private const val MAX_FRAME_BYTES = 60L * 1024L * 1024L
     fun currentDirectory(): File? = directory
+
+    /** Atomically stop accepting session events before report/manifest generation. */
+    @Synchronized fun freezeForExport(): File? {
+        frozenForExport = true
+        return directory
+    }
 
     fun utcNow(): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
         .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())

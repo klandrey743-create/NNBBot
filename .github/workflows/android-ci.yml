@@ -42,7 +42,8 @@ jobs:
         run: gradle --no-daemon lintDebug
 
   build-apk:
-    name: Build, sign and publish APK
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    name: Release APK (manual run after user approval)
     needs: quality
     runs-on: ubuntu-latest
     permissions:

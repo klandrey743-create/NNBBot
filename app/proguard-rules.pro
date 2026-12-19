@@ -1,0 +1,3 @@
+-keep class com.nbbbot.CaptureService { *; }
+-keep class com.nbbbot.OverlayControllerService { *; }
+-keep class com.nbbbot.NnbAccessibilityService { *; }

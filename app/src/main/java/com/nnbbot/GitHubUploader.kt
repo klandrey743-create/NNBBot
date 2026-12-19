@@ -65,16 +65,23 @@ object GitHubUploader {
         val assets = release.optJSONArray("assets")
         val existingArchive = (0 until (assets?.length() ?: 0)).mapNotNull { assets?.optJSONObject(it) }
             .firstOrNull { it.optString("name") == archive.name }
-        val archiveUploaded = if (existingArchive != null) {
-            existingArchive.optLong("size") == archive.length()
-        } else {
+        var archiveUploaded = existingArchive != null &&
+            existingArchive.optString("digest") == "sha256:" + sha256(archive)
+        if (existingArchive != null && !archiveUploaded) {
+            val assetUrl = existingArchive.optString("url")
+            if (!assetUrl.startsWith("https://api.github.com/")) return false
+            val deleteRequest = apiRequest(assetUrl, token).delete().build()
+            val deleted = client.newCall(deleteRequest).execute().use { it.code == 204 }
+            if (!deleted) return false
+        }
+        if (!archiveUploaded) {
             val uploadUrl = release.optString("upload_url").substringBefore("{")
             if (!uploadUrl.startsWith("https://uploads.github.com/")) return false
             val encodedName = URLEncoder.encode(archive.name, "UTF-8")
             val request = apiRequest("$uploadUrl?name=$encodedName", token)
                 .header("Content-Type", "application/zip")
                 .post(archive.asRequestBody("application/zip".toMediaType())).build()
-            client.newCall(request).execute().use { it.isSuccessful }
+            archiveUploaded = client.newCall(request).execute().use { it.isSuccessful }
         }
         if (!archiveUploaded) return false
 
@@ -94,6 +101,20 @@ object GitHubUploader {
         return true
     }
 
+
+
+    private fun sha256(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = input.read(buffer)
+                if (count <= 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
 
     private fun putRepositoryFile(base: String, path: String, file: File, token: String): Boolean {
         val encodedPath = path.split("/").joinToString("/") {

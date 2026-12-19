@@ -118,7 +118,10 @@ class OverlayControllerService : Service() {
 
         playButton = addButton("▶", "Запустить или приостановить запись") {
             val prefs = getSharedPreferences("runtime", MODE_PRIVATE)
-            if (!prefs.getBoolean("capture_active", false)) {
+            val sessionState = prefs.getString(CaptureService.PREF_SESSION_STATE, CaptureService.SESSION_STATE_IDLE)
+            if (sessionState == CaptureService.SESSION_STATE_FINALIZING) {
+                Toast.makeText(this, "Предыдущая сессия ещё сохраняется. Подожди завершения.", Toast.LENGTH_SHORT).show()
+            } else if (!prefs.getBoolean("capture_active", false)) {
                 startActivity(Intent(this, MainActivity::class.java).apply {
                     action = MainActivity.ACTION_START_CAPTURE
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -264,10 +267,14 @@ class OverlayControllerService : Service() {
         refreshUploadButton()
         Thread {
             val uploaded = GitHubUploader.upload(this, sessionDirectory)
-            runtimePrefs.edit().putString(
-                CaptureService.PREF_SESSION_STATE,
-                if (uploaded) CaptureService.SESSION_STATE_UPLOADED else CaptureService.SESSION_STATE_UPLOAD_FAILED
-            ).apply()
+            val currentPath = runtimePrefs.getString(CaptureService.PREF_SESSION_DIRECTORY, null)
+            val currentState = runtimePrefs.getString(CaptureService.PREF_SESSION_STATE, CaptureService.SESSION_STATE_IDLE)
+            if (currentPath == sessionDirectory.absolutePath && currentState == CaptureService.SESSION_STATE_UPLOADING) {
+                runtimePrefs.edit().putString(
+                    CaptureService.PREF_SESSION_STATE,
+                    if (uploaded) CaptureService.SESSION_STATE_UPLOADED else CaptureService.SESSION_STATE_UPLOAD_FAILED
+                ).apply()
+            }
             Handler(Looper.getMainLooper()).post {
                 Toast.makeText(
                     this,

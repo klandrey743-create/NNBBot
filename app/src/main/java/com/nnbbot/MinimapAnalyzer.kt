@@ -35,12 +35,13 @@ object MinimapAnalyzer {
             val y = (bitmap.height * ROI_TOP).toInt().coerceIn(0, bitmap.height - 1)
             val width = ((bitmap.width * (ROI_RIGHT - ROI_LEFT)).toInt()).coerceAtLeast(1).coerceAtMost(bitmap.width - x)
             val height = ((bitmap.height * (ROI_BOTTOM - ROI_TOP)).toInt()).coerceAtLeast(1).coerceAtMost(bitmap.height - y)
-            roi = hsv.submat(Rect(x, y, width, height))
-            Core.inRange(roi, Scalar(0.0, 100.0, 100.0), Scalar(10.0, 255.0, 255.0), redLow)
-            Core.inRange(roi, Scalar(170.0, 100.0, 100.0), Scalar(179.0, 255.0, 255.0), redHigh)
+            val region = hsv.submat(Rect(x, y, width, height))
+            roi = region
+            Core.inRange(region, Scalar(0.0, 100.0, 100.0), Scalar(10.0, 255.0, 255.0), redLow)
+            Core.inRange(region, Scalar(170.0, 100.0, 100.0), Scalar(179.0, 255.0, 255.0), redHigh)
             Core.bitwise_or(redLow, redHigh, red)
-            Core.inRange(roi, Scalar(80.0, 70.0, 90.0), Scalar(105.0, 255.0, 255.0), cyan)
-            Core.inRange(roi, Scalar(18.0, 90.0, 100.0), Scalar(38.0, 255.0, 255.0), yellow)
+            Core.inRange(region, Scalar(80.0, 70.0, 90.0), Scalar(105.0, 255.0, 255.0), cyan)
+            Core.inRange(region, Scalar(18.0, 90.0, 100.0), Scalar(38.0, 255.0, 255.0), yellow)
             val area = (width * height).toDouble().coerceAtLeast(1.0)
             return mapOf(
                 "status" to "candidate_masks_created",

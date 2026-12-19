@@ -18,11 +18,11 @@ class ExplorationMapTest {
 
     @Test fun unionsGeometryCellsAcrossConfirmedFrames() {
         val map = ExplorationMap(4)
-        assertEquals(2, map.observe(confirmedFrame(listOf("1100", "1100", "0000", "0000"))))
-        assertEquals(2, map.observe(confirmedFrame(listOf("0011", "0011", "0000", "0000"))))
+        assertEquals(4, map.observe(confirmedFrame(listOf("1100", "1100", "0000", "0000"))))
+        assertEquals(4, map.observe(confirmedFrame(listOf("0011", "0011", "0000", "0000"))))
         val summary = map.summary()
         assertEquals(2, summary["observations"])
-        assertEquals(4, summary["occupied_cells"])
+        assertEquals(8, summary["occupied_cells"])
         val rows = summary["mask_rows"] as List<*>
         assertEquals("1111", rows[0])
         assertEquals("1111", rows[1])

@@ -56,7 +56,8 @@ object MinimapAnalyzer {
                 "map_structure" to mapOf(
                     "compass_gold_fraction" to structural?.compassGoldFraction,
                     "left_rail_gold_fraction" to structural?.leftRailGoldFraction,
-                    "right_rail_gold_fraction" to structural?.rightRailGoldFraction,\n                    "left_rail_strong_row_coverage" to structural?.leftRailStrongRowCoverage
+                    "right_rail_gold_fraction" to structural?.rightRailGoldFraction,
+                    "left_rail_strong_row_coverage" to structural?.leftRailStrongRowCoverage
                 )
             )
             if (presence.presence != MinimapPresence.PRESENT ||

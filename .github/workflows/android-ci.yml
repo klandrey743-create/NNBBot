@@ -42,7 +42,7 @@ jobs:
         run: gradle --no-daemon lintDebug
 
   build-apk:
-    name: Build and publish APK
+    name: Build, sign and publish APK
     needs: quality
     runs-on: ubuntu-latest
     permissions:
@@ -66,28 +66,112 @@ jobs:
       - name: Install Android SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Assemble APK
+      - name: Assemble debug APK for CI verification
         run: gradle --no-daemon assembleDebug
 
-      - name: Upload APK build artifact
+      - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NNBBot-debug-apk
+          name: NNBBot-development-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 14
 
-      - name: Prepare direct-download APK
+      - name: Decode permanent signing key
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        run: cp app/build/outputs/apk/debug/app-debug.apk NNBBot.apk
+        env:
+          ANDROID_SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
+        run: |
+          test -n "$ANDROID_SIGNING_BUNDLE" || { echo "::error::Repository secret ANDROID_SIGNING_BUNDLE is missing."; exit 1; }
+          printf '%s' "$ANDROID_SIGNING_BUNDLE" > "$RUNNER_TEMP/android-signing-bundle.json"
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          from pathlib import Path
 
-      - name: Publish APK to GitHub Releases
+          bundle_path = Path(os.environ["RUNNER_TEMP"]) / "android-signing-bundle.json"
+          bundle = json.loads(bundle_path.read_text())
+          required = ["keystoreBase64", "storePassword", "keyPassword", "keyAlias", "storeType"]
+          missing = [key for key in required if not bundle.get(key)]
+          if missing:
+              raise SystemExit("Signing bundle is missing required fields: " + ", ".join(missing))
+
+          keystore_path = Path(os.environ["RUNNER_TEMP"]) / "nnbbot-release.jks"
+          keystore_path.write_bytes(base64.b64decode(bundle["keystoreBase64"], validate=True))
+          keystore_path.chmod(0o600)
+
+          values = {
+              "NNBBOT_SIGNING_STORE_FILE": str(keystore_path),
+              "NNBBOT_SIGNING_STORE_PASSWORD": bundle["storePassword"],
+              "NNBBOT_SIGNING_KEY_PASSWORD": bundle["keyPassword"],
+              "NNBBOT_SIGNING_KEY_ALIAS": bundle["keyAlias"],
+          }
+          with open(os.environ["GITHUB_ENV"], "a") as env_file:
+              for key, value in values.items():
+                  env_file.write(f"{key}={value}\n")
+          bundle_path.unlink()
+          PY
+
+      - name: Assemble permanently signed release APK
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: gradle --no-daemon assembleRelease
+
+      - name: Remove signing key from runner
+        if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: rm -f "$RUNNER_TEMP/nnbbot-release.jks" "$RUNNER_TEMP/android-signing-bundle.json"
+
+      - name: Prepare release APK
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: cp app/build/outputs/apk/release/app-release.apk NNBBot.apk
+
+      - name: Generate update manifest
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          apk = Path("NNBBot.apk")
+          digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+          run_number = int(os.environ["RUN_NUMBER"])
+          run_attempt = os.environ["RUN_ATTEMPT"]
+          manifest = {
+              "schemaVersion": 1,
+              "packageName": "com.nbbot.debug",
+              "versionCode": 1000 + run_number,
+              "versionName": f"0.2.{run_number}",
+              "apkAsset": "NNBBot.apk",
+              "sha256": digest,
+              "tagName": f"build-{run_number}-{run_attempt}"
+          }
+          Path("NNBBot-update.json").write_text(json.dumps(manifest, separators=(",", ":")) + "\n")
+          PY
+
+      - name: Upload signed release APK artifact
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: NNBBot-signed-release-apk
+          path: |
+            NNBBot.apk
+            NNBBot-update.json
+          retention-days: 14
+
+      - name: Publish APK and update manifest to GitHub Releases
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}-${{ github.run_attempt }}
           name: NNBBot build ${{ github.run_number }}.${{ github.run_attempt }}
           target_commitish: ${{ github.sha }}
-          files: NNBBot.apk
+          files: |
+            NNBBot.apk
+            NNBBot-update.json
           generate_release_notes: true
           make_latest: true
           fail_on_unmatched_files: true

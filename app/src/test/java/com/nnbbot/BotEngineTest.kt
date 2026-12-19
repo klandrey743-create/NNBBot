@@ -1,4 +1,4 @@
-package com.nnbbot
+package com.nbbot
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

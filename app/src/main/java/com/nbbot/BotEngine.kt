@@ -94,6 +94,9 @@ class ExplorationMap(private val gridSize: Int = MinimapGeometryExtractor.GRID_S
         if (sourceWidth == 0 || exploredRows.any { row ->
             row.length != sourceWidth || row.any { it != '0' && it != '1' }
         }) return 0
+        // An all-empty mask is not useful geometry evidence. Do not let a
+        // transient extraction miss erase the last confirmed non-empty view.
+        if (exploredRows.all { row -> row.all { it == '0' } }) return 0
 
         val rawVisibleRows = geometry["visible_mask_rows"] as? List<*>
         val visibleRows = if (rawVisibleRows == null) {

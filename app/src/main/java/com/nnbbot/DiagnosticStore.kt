@@ -14,11 +14,12 @@ import java.util.concurrent.atomic.AtomicLong
 
 object DiagnosticStore {
     private lateinit var app: Context
+    @Volatile private var initialized = false
     private val sequence = AtomicLong(0)
     @Volatile private var directory: File? = null
     private var startElapsed = 0L
 
-    fun initialize(context: Context) { app = context.applicationContext }
+    fun initialize(context: Context) { app = context.applicationContext; initialized = true }
 
     @Synchronized fun beginSession(width: Int, height: Int, model: String, sdk: Int) {
         val id = "session-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + "-" + (System.nanoTime() % 100000)
@@ -33,6 +34,7 @@ object DiagnosticStore {
     }
 
     @Synchronized fun event(type: String, data: Map<String, Any?> = emptyMap()) {
+        if (!initialized) return
         val dir = directory ?: File(app.filesDir, "diagnostics/bootstrap").apply { mkdirs() }
         dir.mkdirs()
         val number = sequence.incrementAndGet()

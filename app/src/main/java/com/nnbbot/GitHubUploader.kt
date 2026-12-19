@@ -1,6 +1,7 @@
 package com.nbbot
 
 import android.content.Context
+import android.util.Base64
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -62,18 +63,56 @@ object GitHubUploader {
         }
 
         val assets = release.optJSONArray("assets")
-        if (assets != null) {
-            for (i in 0 until assets.length()) {
-                val asset = assets.optJSONObject(i) ?: continue
-                if (asset.optString("name") == archive.name) return asset.optLong("size") == archive.length()
-            }
+        val existingArchive = (0 until (assets?.length() ?: 0)).mapNotNull { assets?.optJSONObject(it) }
+            .firstOrNull { it.optString("name") == archive.name }
+        val archiveUploaded = if (existingArchive != null) {
+            existingArchive.optLong("size") == archive.length()
+        } else {
+            val uploadUrl = release.optString("upload_url").substringBefore("{")
+            if (!uploadUrl.startsWith("https://uploads.github.com/")) return false
+            val encodedName = URLEncoder.encode(archive.name, "UTF-8")
+            val request = apiRequest("$uploadUrl?name=$encodedName", token)
+                .header("Content-Type", "application/zip")
+                .post(archive.asRequestBody("application/zip".toMediaType())).build()
+            client.newCall(request).execute().use { it.isSuccessful }
         }
-        val uploadUrl = release.optString("upload_url").substringBefore("{")
-        if (!uploadUrl.startsWith("https://uploads.github.com/")) return false
-        val encodedName = URLEncoder.encode(archive.name, "UTF-8")
-        val request = apiRequest("$uploadUrl?name=$encodedName", token)
-            .header("Content-Type", "application/zip")
-            .post(archive.asRequestBody("application/zip".toMediaType())).build()
+        if (!archiveUploaded) return false
+
+        // Release assets are binary and cannot be read by the connected GitHub file reader.
+        // Mirror the text logs and a visual frame overview into the private repository tree.
+        val session = File(archive.parentFile, archive.nameWithoutExtension)
+        val sessionId = archive.nameWithoutExtension
+        val readableFiles = listOf("report.json", "manifest.json", "events.jsonl", "analysis_overview.jpg")
+        for (name in readableFiles) {
+            val file = File(session, name)
+            if (!file.isFile || file.length() <= 0L) {
+                if (name == "report.json" || name == "events.jsonl") return false
+                continue
+            }
+            if (!putRepositoryFile(base, "sessions/" + sessionId + "/" + name, file, token)) return false
+        }
+        return true
+    }
+
+
+    private fun putRepositoryFile(base: String, path: String, file: File, token: String): Boolean {
+        val encodedPath = path.split("/").joinToString("/") {
+            URLEncoder.encode(it, "UTF-8").replace("+", "%20")
+        }
+        val url = base + "/contents/" + encodedPath
+        val existingRequest = apiRequest(url, token).get().build()
+        val existingSha = client.newCall(existingRequest).execute().use { response ->
+            if (response.code == 404) null
+            else if (response.isSuccessful) JSONObject(response.body?.string().orEmpty())
+                .optString("sha").takeIf { it.isNotBlank() }
+            else return false
+        }
+        val payload = JSONObject()
+            .put("message", "Add readable NNBBot diagnostic file: " + file.name)
+            .put("content", Base64.encodeToString(file.readBytes(), Base64.NO_WRAP))
+        if (existingSha != null) payload.put("sha", existingSha)
+        val request = apiRequest(url, token)
+            .put(payload.toString().toRequestBody("application/json".toMediaType())).build()
         return client.newCall(request).execute().use { it.isSuccessful }
     }
 

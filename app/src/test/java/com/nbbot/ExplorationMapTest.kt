@@ -64,7 +64,21 @@ class ExplorationMapTest {
         assertEquals(0, map.observe(confirmedFrame(listOf("1000", "010", "0000", "0000"))))
         assertEquals(0, map.observationCount)
         assertFalse(map.summary()["world_map_ready"] as Boolean)
-        assertTrue((map.summary()["registration_status"] as String).contains("NOT_REGISTERED"))
+        assertTrue((map.summary()["registration_status"] as String).contains("NO_CROSS_FRAME_REGISTRATION"))
+    }
+
+    @Test fun emptyGeometryDoesNotEraseLastNonEmptySnapshot() {
+        val map = ExplorationMap(4)
+        assertEquals(2, map.observe(confirmedFrame(
+            listOf("1100", "0000", "0000", "0000")
+        )))
+        assertEquals(0, map.observe(confirmedFrame(
+            listOf("0000", "0000", "0000", "0000")
+        )))
+        val summary = map.summary()
+        assertEquals(1, summary["observations"])
+        assertEquals(2, summary["occupied_cells"])
+        assertEquals(listOf("1100", "0000", "0000", "0000"), summary["mask_rows"])
     }
 
     @Test fun latestConfirmedFrameReplacesBothCandidateAndVisibleLayers() {

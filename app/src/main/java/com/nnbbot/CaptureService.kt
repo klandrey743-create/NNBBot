@@ -92,6 +92,7 @@ class CaptureService : Service() {
             DiagnosticStore.event("capture_start_ignored", mapOf("reason" to "already_active"))
             return
         }
+        DiagnosticStore.clearCurrentSession()
         finalizing = false
         releasing = false
         paused = false
@@ -202,7 +203,11 @@ class CaptureService : Service() {
             ))
             setInactiveHealth("START_FAILED")
             releaseResources()
-            val archive = DiagnosticExporter.export(this)
+            // Do not re-export the previous successful session if startup failed
+            // before this attempt created its own diagnostic session.
+            val archive = if (DiagnosticStore.currentDirectory() != null) {
+                DiagnosticExporter.export(this)
+            } else null
             if (archive != null && UploadConfigStore.isConfigured(this)) enqueueUpload(archive)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()

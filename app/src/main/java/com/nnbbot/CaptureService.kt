@@ -66,6 +66,7 @@ class CaptureService : Service() {
     private val bitmapConversionFailures = AtomicLong(0)
     private val frameSaveFailures = AtomicLong(0)
     private val processingErrors = AtomicLong(0)
+    private val stallsDetected = AtomicLong(0)
 
     private val watchdog = object : Runnable {
         override fun run() {
@@ -269,7 +270,10 @@ class CaptureService : Service() {
                 return
             }
             framesSaved.incrementAndGet()
-            if (healthMonitor.onFrameSaved(now)) DiagnosticStore.event("capture_recovered", captureStats(now))
+            if (healthMonitor.onFrameSaved(now)) {
+                surfaceRecoveryResult = "RECOVERED"
+                DiagnosticStore.event("capture_recovered", captureStats(now))
+            }
             getSharedPreferences("runtime", MODE_PRIVATE).edit().putString("capture_health", "OK").apply()
 
             val result = MinimapAnalyzer.analyze(bitmap)
@@ -308,6 +312,7 @@ class CaptureService : Service() {
         if (projection == null || finalizing) return
         val now = SystemClock.elapsedRealtime()
         if (healthMonitor.markStalledIfNeeded(now)) {
+            stallsDetected.incrementAndGet()
             getSharedPreferences("runtime", MODE_PRIVATE).edit().putString("capture_health", "STALLED").apply()
             DiagnosticStore.event("capture_stalled", captureStats(now) + mapOf("stall_timeout_ms" to STALL_TIMEOUT_MS))
             if (!surfaceRecoveryAttempted.get()) {
@@ -393,6 +398,7 @@ class CaptureService : Service() {
             "bitmap_conversion_failures" to bitmapConversionFailures.get(),
             "frame_save_failures" to frameSaveFailures.get(),
             "processing_errors" to processingErrors.get(),
+            "stalls_detected" to stallsDetected.get(),
             "active_duration_ms" to health.activeDurationMs,
             "paused_duration_ms" to health.pausedDurationMs,
             "last_saved_frame_age_ms" to health.lastFrameAgeMs,
@@ -405,7 +411,7 @@ class CaptureService : Service() {
         imageAvailableCallbacks.set(0); imagesAcquired.set(0); imageAcquireFailures.set(0)
         emptyImages.set(0); pausedImagesSkipped.set(0); processingDrops.set(0); intervalDrops.set(0)
         framesSaved.set(0); framesAnalyzed.set(0); bitmapConversionFailures.set(0)
-        frameSaveFailures.set(0); processingErrors.set(0)
+        frameSaveFailures.set(0); processingErrors.set(0); stallsDetected.set(0)
     }
 
     private fun stopCapture(finalize: Boolean, reason: String) {
@@ -421,7 +427,7 @@ class CaptureService : Service() {
         val saved = framesSaved.get()
         val coverage = if (expectedFrames > 0L) (saved.toDouble() / expectedFrames.toDouble()).coerceAtMost(1.0) else 0.0
         val systemStopped = reason == "media_projection_stopped_by_system" || reason == "virtual_display_stopped_by_system"
-        val complete = saved > 0L && saved >= minimumExpectedFrames && !summary.stalled && !systemStopped
+        val complete = saved > 0L && saved >= minimumExpectedFrames && !summary.stalled && stallsDetected.get() == 0L && !systemStopped
 
         getSharedPreferences("runtime", MODE_PRIVATE).edit()
             .putBoolean("capture_active", false).putBoolean("capture_paused", false)
@@ -448,6 +454,7 @@ class CaptureService : Service() {
             "bitmap_conversion_failures" to bitmapConversionFailures.get(),
             "frame_save_failures" to frameSaveFailures.get(),
             "processing_errors" to processingErrors.get(),
+            "stalls_detected" to stallsDetected.get(),
             "frames_expected" to expectedFrames,
             "minimum_expected_frames" to minimumExpectedFrames,
             "frame_coverage_ratio" to coverage,

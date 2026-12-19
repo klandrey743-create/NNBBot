@@ -144,8 +144,8 @@ jobs:
           manifest = {
               "schemaVersion": 1,
               "packageName": "com.nbbot.debug",
-              "versionCode": 1000 + run_number,
-              "versionName": f"0.2.{run_number}",
+              "versionCode": 1000 + run_number * 100 + int(run_attempt),
+              "versionName": f"0.2.{run_number}.{run_attempt}",
               "apkAsset": "NNBBot.apk",
               "sha256": digest,
               "tagName": f"build-{run_number}-{run_attempt}"

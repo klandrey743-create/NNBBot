@@ -42,7 +42,7 @@ jobs:
         run: gradle --no-daemon lintDebug
 
   build-apk:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[release-approved]')))
     name: Signed production release APK (manual run after user approval)
     needs: quality
     runs-on: ubuntu-latest

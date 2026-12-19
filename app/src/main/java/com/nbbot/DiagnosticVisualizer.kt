@@ -87,10 +87,10 @@ object DiagnosticVisualizer {
             val geometry = analysis["geometry"] as? Map<*, *> ?: emptyMap<String, Any>()
             val details = JSONObject()
                 .put("schema_version", 3)
-                .put("source_frame", "frames/original/\${sourceFrame.name}")
-                .put("minimap_crop", "frames/minimap/\${cropFile.name}")
-                .put("bot_map_visualization", "frames/bot_map/\${overlayFile.name}")
-                .put("bot_map_state_image", "frames/bot_map/\${mapStateFile.name}")
+                .put("source_frame", "frames/original/${sourceFrame.name}")
+                .put("minimap_crop", "frames/minimap/${cropFile.name}")
+                .put("bot_map_visualization", "frames/bot_map/${overlayFile.name}")
+                .put("bot_map_state_image", "frames/bot_map/${mapStateFile.name}")
                 .put("source_resolution_px", JSONArray().put(screen.width).put(screen.height))
                 .put("roi_px", JSONArray().put(x).put(y).put(width).put(height))
                 .put("roi_normalized", JSONArray(analysis["roi_normalized"] as? Collection<*> ?: emptyList<Any>()))
@@ -108,11 +108,11 @@ object DiagnosticVisualizer {
 
             mapOf(
                 "status" to "saved",
-                "source_frame" to "frames/original/\${sourceFrame.name}",
-                "minimap_crop" to "frames/minimap/\${cropFile.name}",
-                "bot_map_visualization" to "frames/bot_map/\${overlayFile.name}",
-                "bot_map_state_image" to "frames/bot_map/\${mapStateFile.name}",
-                "details_json" to "frames/bot_map/\${detailsFile.name}",
+                "source_frame" to "frames/original/${sourceFrame.name}",
+                "minimap_crop" to "frames/minimap/${cropFile.name}",
+                "bot_map_visualization" to "frames/bot_map/${overlayFile.name}",
+                "bot_map_state_image" to "frames/bot_map/${mapStateFile.name}",
+                "details_json" to "frames/bot_map/${detailsFile.name}",
                 "roi_px" to listOf(x, y, width, height),
                 "map_kind" to "FIXED_VIEWPORT_SEMANTIC_CANDIDATE"
             )

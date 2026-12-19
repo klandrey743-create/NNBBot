@@ -44,6 +44,8 @@ class ExplorationMapTest {
         lowConfidence["map_presence_confidence"] = 0.79
         assertEquals(0, map.observe(lowConfidence))
         val invalid = confirmedFrame().toMutableMap()
+        invalid["red_components"] = emptyList<Map<String, Any>>()
+        invalid["yellow_components"] = emptyList<Map<String, Any>>()
         invalid["cyan_components"] = listOf(mapOf("x" to Double.NaN, "y" to 0.5))
         assertEquals(0, map.observe(invalid))
         assertEquals(1, map.observationCount)

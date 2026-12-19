@@ -92,7 +92,7 @@ object MinimapAnalyzer {
                     "cyan_components" to components(cyan),
                     "yellow_components" to components(yellow),
                     "geometry" to geometry,
-                    "semantic_result" to "UNVERIFIED"
+                    "semantic_result" to (geometry["semantic_result"] ?: "UNVERIFIED")
                 )
             } finally {
                 red.release(); redLow.release(); redHigh.release(); cyan.release(); yellow.release()

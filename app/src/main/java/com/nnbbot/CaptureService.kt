@@ -41,6 +41,7 @@ class CaptureService : Service() {
     private val processing = AtomicBoolean(false)
     private val engine = BotEngine()
     @Volatile private var releasing = false
+    @Volatile private var finalizing = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -92,11 +93,14 @@ class CaptureService : Service() {
             reader!!.setOnImageAvailableListener({ onImageAvailable(it) }, captureHandler)
             activeProjection.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() {
-                    getSharedPreferences("runtime", MODE_PRIVATE).edit().putBoolean("capture_active", false).apply()
                     DiagnosticStore.event("media_projection_stopped_by_system")
-                    releaseResources()
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    if (!finalizing) {
+                        stopCapture(true)
+                    } else {
+                        releaseResources()
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
                 }
             }, captureHandler)
             display = activeProjection.createVirtualDisplay(
@@ -152,6 +156,8 @@ class CaptureService : Service() {
     }
 
     private fun stopCapture(finalize: Boolean) {
+        if (finalizing) return
+        finalizing = true
         getSharedPreferences("runtime", MODE_PRIVATE).edit().putBoolean("capture_active", false).putBoolean("capture_paused", false).apply()
         DiagnosticStore.event("capture_stop_requested")
         releaseResources()

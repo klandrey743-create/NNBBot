@@ -109,6 +109,7 @@ jobs:
           }
           with open(os.environ["GITHUB_ENV"], "a") as env_file:
               for key, value in values.items():
+                  print(f"::add-mask::{value}", flush=True)
                   env_file.write(f"{key}={value}\n")
           bundle_path.unlink()
           PY
@@ -116,6 +117,10 @@ jobs:
       - name: Assemble permanently signed release APK
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         run: gradle --no-daemon assembleRelease
+
+      - name: Verify release APK signature
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: "$ANDROID_HOME/build-tools/36.0.0/apksigner verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk"
 
       - name: Remove signing key from runner
         if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')

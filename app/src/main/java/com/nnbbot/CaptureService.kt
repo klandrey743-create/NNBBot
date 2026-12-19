@@ -15,6 +15,7 @@ import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
+import android.os.Looper
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.SystemClock
@@ -29,6 +30,8 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.ceil
 
 class CaptureService : Service() {
     private var projection: MediaProjection? = null
@@ -36,28 +39,66 @@ class CaptureService : Service() {
     private var reader: ImageReader? = null
     private var captureThread: HandlerThread? = null
     private var captureHandler: Handler? = null
+    private var projectionCallback: MediaProjection.Callback? = null
     private var lastFrameAt = 0L
+    private var lastHeartbeatAt = 0L
     @Volatile private var paused = false
     private val processing = AtomicBoolean(false)
     private val engine = BotEngine()
+    private val healthMonitor = CaptureHealthMonitor(STALL_TIMEOUT_MS)
+    private val watchdogHandler = Handler(Looper.getMainLooper())
     @Volatile private var releasing = false
     @Volatile private var finalizing = false
+
+    private val imageAvailableCallbacks = AtomicLong(0)
+    private val imagesAcquired = AtomicLong(0)
+    private val imageAcquireFailures = AtomicLong(0)
+    private val emptyImages = AtomicLong(0)
+    private val pausedImagesSkipped = AtomicLong(0)
+    private val processingDrops = AtomicLong(0)
+    private val intervalDrops = AtomicLong(0)
+    private val framesSaved = AtomicLong(0)
+    private val framesAnalyzed = AtomicLong(0)
+    private val bitmapConversionFailures = AtomicLong(0)
+    private val frameSaveFailures = AtomicLong(0)
+    private val processingErrors = AtomicLong(0)
+
+    private val watchdog = object : Runnable {
+        override fun run() {
+            runWatchdog()
+            if (projection != null && !finalizing) watchdogHandler.postDelayed(this, WATCHDOG_INTERVAL_MS)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            STOP -> stopCapture(true)
-            PAUSE -> { paused = true; getSharedPreferences("runtime", MODE_PRIVATE).edit().putBoolean("capture_paused", true).apply(); DiagnosticStore.event("capture_paused") }
-            RESUME -> { paused = false; getSharedPreferences("runtime", MODE_PRIVATE).edit().putBoolean("capture_paused", false).apply(); DiagnosticStore.event("capture_resumed") }
+            STOP -> stopCapture(true, "user_stop")
+            PAUSE -> pauseCapture()
+            RESUME -> resumeCapture()
             START -> startCapture(intent)
         }
         return START_NOT_STICKY
     }
 
     private fun startCapture(intent: Intent) {
-        if (projection != null) return
+        if (projection != null) {
+            DiagnosticStore.event("capture_start_ignored", mapOf("reason" to "already_active"))
+            return
+        }
+        finalizing = false
+        releasing = false
         paused = false
+        lastFrameAt = 0L
+        lastHeartbeatAt = 0L
+        resetCaptureStats()
+        getSharedPreferences("runtime", MODE_PRIVATE).edit()
+            .putBoolean("capture_active", false)
+            .putBoolean("capture_paused", false)
+            .putString("capture_health", "STARTING")
+            .apply()
+
         createNotificationChannel()
         val notification = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_camera)
@@ -70,9 +111,10 @@ class CaptureService : Service() {
 
         val resultCode = intent.getIntExtra(RESULT_CODE, 0)
         val data = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(RESULT_DATA, Intent::class.java)
-            else @Suppress("DEPRECATION") (intent.getParcelableExtra(RESULT_DATA) as? Intent)
+        else @Suppress("DEPRECATION") (intent.getParcelableExtra(RESULT_DATA) as? Intent)
         if (data == null) {
             DiagnosticStore.event("capture_start_failed", mapOf("reason" to "missing_projection_consent"))
+            setInactiveHealth("START_FAILED")
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return
@@ -80,62 +122,157 @@ class CaptureService : Service() {
 
         try {
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            val activeProjection = manager.getMediaProjection(resultCode, data) ?: throw IllegalStateException("MediaProjection unavailable")
+            val activeProjection = manager.getMediaProjection(resultCode, data)
+                ?: throw IllegalStateException("MediaProjection unavailable")
             projection = activeProjection
+
             val metrics = DisplayMetrics()
             @Suppress("DEPRECATION")
             (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
             val width = metrics.widthPixels
             val height = metrics.heightPixels
+            if (width <= 0 || height <= 0) throw IllegalStateException("Invalid capture size: ${width}x${height}")
+
             captureThread = HandlerThread("NNBBot-Capture").also { it.start() }
             captureHandler = Handler(captureThread!!.looper)
-            reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+            reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, IMAGE_READER_MAX_IMAGES)
             reader!!.setOnImageAvailableListener({ onImageAvailable(it) }, captureHandler)
-            activeProjection.registerCallback(object : MediaProjection.Callback() {
+
+            // Initialize diagnostics before createVirtualDisplay can emit its first frame.
+            DiagnosticStore.beginSession(width, height, Build.MODEL ?: "unknown", Build.VERSION.SDK_INT)
+            healthMonitor.start(SystemClock.elapsedRealtime())
+            getSharedPreferences("runtime", MODE_PRIVATE).edit()
+                .putString("capture_health", "WAITING_FOR_FRAMES").apply()
+
+            val callback = object : MediaProjection.Callback() {
                 override fun onStop() {
-                    DiagnosticStore.event("media_projection_stopped_by_system")
-                    if (!finalizing) {
-                        stopCapture(true)
-                    } else {
-                        releaseResources()
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        stopSelf()
+                    val appInitiated = finalizing
+                    DiagnosticStore.event("media_projection_stopped", mapOf(
+                        "app_initiated" to appInitiated,
+                        "possible_external_projection_or_system_stop" to !appInitiated
+                    ))
+                    if (!appInitiated) watchdogHandler.post {
+                        if (!finalizing) stopCapture(true, "media_projection_stopped_by_system")
                     }
                 }
-            }, captureHandler)
+            }
+            projectionCallback = callback
+            // Required by Android: register before createVirtualDisplay().
+            activeProjection.registerCallback(callback, captureHandler)
+
             display = activeProjection.createVirtualDisplay(
                 "NNBBot-screen-capture", width, height, metrics.densityDpi,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader!!.surface, null, captureHandler
-            )
-            getSharedPreferences("runtime", MODE_PRIVATE).edit().putBoolean("capture_active", true).putBoolean("capture_paused", false).apply()
-            DiagnosticStore.beginSession(width, height, Build.MODEL ?: "unknown", Build.VERSION.SDK_INT)
-            DiagnosticStore.event("capture_started", mapOf("width" to width, "height" to height, "density_dpi" to metrics.densityDpi))
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader!!.surface,
+                object : VirtualDisplay.Callback() {
+                    override fun onPaused() { DiagnosticStore.event("virtual_display_paused") }
+                    override fun onResumed() { DiagnosticStore.event("virtual_display_resumed") }
+                    override fun onStopped() {
+                        DiagnosticStore.event("virtual_display_stopped", mapOf("app_finalizing" to finalizing))
+                        if (!finalizing) watchdogHandler.post {
+                            if (!finalizing) stopCapture(true, "virtual_display_stopped_by_system")
+                        }
+                    }
+                }, captureHandler
+            ) ?: throw IllegalStateException("VirtualDisplay creation returned null")
+
+            getSharedPreferences("runtime", MODE_PRIVATE).edit()
+                .putBoolean("capture_active", true)
+                .putBoolean("capture_paused", false)
+                .putString("capture_health", "WAITING_FOR_FRAMES")
+                .apply()
+            DiagnosticStore.event("capture_started", mapOf(
+                "width" to width, "height" to height, "density_dpi" to metrics.densityDpi
+            ))
+            watchdogHandler.removeCallbacks(watchdog)
+            watchdogHandler.postDelayed(watchdog, WATCHDOG_INTERVAL_MS)
         } catch (t: Throwable) {
-            getSharedPreferences("runtime", MODE_PRIVATE).edit().putBoolean("capture_active", false).apply()
-            DiagnosticStore.event("capture_start_failed", mapOf("error" to t.javaClass.simpleName, "message" to (t.message ?: "")))
+            DiagnosticStore.event("capture_start_failed", mapOf(
+                "error" to t.javaClass.simpleName, "message" to (t.message ?: "")
+            ))
+            setInactiveHealth("START_FAILED")
             releaseResources()
+            val archive = DiagnosticExporter.export(this)
+            if (archive != null && UploadConfigStore.isConfigured(this)) enqueueUpload(archive)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
 
+    private fun pauseCapture() {
+        if (projection == null || finalizing || paused) return
+        paused = true
+        healthMonitor.pause(SystemClock.elapsedRealtime())
+        getSharedPreferences("runtime", MODE_PRIVATE).edit()
+            .putBoolean("capture_paused", true).putString("capture_health", "PAUSED").apply()
+        DiagnosticStore.event("capture_paused")
+    }
+
+    private fun resumeCapture() {
+        if (projection == null || finalizing || !paused) return
+        val now = SystemClock.elapsedRealtime()
+        paused = false
+        lastFrameAt = 0L
+        healthMonitor.resume(now)
+        getSharedPreferences("runtime", MODE_PRIVATE).edit()
+            .putBoolean("capture_paused", false).putString("capture_health", "WAITING_FOR_FRAMES").apply()
+        DiagnosticStore.event("capture_resumed")
+    }
+
     private fun onImageAvailable(source: ImageReader) {
-        val image = try { source.acquireLatestImage() } catch (_: Throwable) { null } ?: return
-        if (!processing.compareAndSet(false, true)) { image.close(); return }
+        imageAvailableCallbacks.incrementAndGet()
+        val image = try { source.acquireLatestImage() } catch (t: Throwable) {
+            imageAcquireFailures.incrementAndGet()
+            return
+        } ?: run {
+            emptyImages.incrementAndGet()
+            return
+        }
+        imagesAcquired.incrementAndGet()
+        if (!processing.compareAndSet(false, true)) {
+            processingDrops.incrementAndGet()
+            image.close()
+            return
+        }
+
+        var bitmap: Bitmap? = null
         try {
-            if (paused) return
+            if (paused) {
+                pausedImagesSkipped.incrementAndGet()
+                return
+            }
             val now = SystemClock.elapsedRealtime()
-            if (now - lastFrameAt < FRAME_INTERVAL_MS) return
+            if (now - lastFrameAt < FRAME_INTERVAL_MS) {
+                intervalDrops.incrementAndGet()
+                return
+            }
             lastFrameAt = now
-            val bitmap = imageToBitmap(image) ?: return
-            DiagnosticStore.recordFrame(bitmap, now)
+            bitmap = imageToBitmap(image)
+            if (bitmap == null) {
+                bitmapConversionFailures.incrementAndGet()
+                return
+            }
+
+            val savedFile = DiagnosticStore.recordFrame(bitmap, now)
+            if (savedFile == null || !savedFile.exists() || savedFile.length() <= 0L) {
+                frameSaveFailures.incrementAndGet()
+                DiagnosticStore.event("frame_save_failed", mapOf("reason" to "file_missing_or_empty"))
+                return
+            }
+            framesSaved.incrementAndGet()
+            if (healthMonitor.onFrameSaved(now)) DiagnosticStore.event("capture_recovered", captureStats(now))
+            getSharedPreferences("runtime", MODE_PRIVATE).edit().putString("capture_health", "OK").apply()
+
             val result = MinimapAnalyzer.analyze(bitmap)
             DiagnosticStore.recordAnalysis(result)
             engine.onFrame(result)
-            bitmap.recycle()
+            framesAnalyzed.incrementAndGet()
         } catch (t: Throwable) {
-            DiagnosticStore.event("frame_processing_error", mapOf("error" to t.javaClass.simpleName))
+            processingErrors.incrementAndGet()
+            DiagnosticStore.event("frame_processing_error", mapOf(
+                "error" to t.javaClass.simpleName, "message" to (t.message ?: "")
+            ))
         } finally {
+            bitmap?.recycle()
             image.close()
             processing.set(false)
         }
@@ -148,48 +285,155 @@ class CaptureService : Service() {
         val rowPadding = plane.rowStride - pixelStride * image.width
         val paddedWidth = image.width + rowPadding / pixelStride
         val padded = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
-        buffer.rewind()
-        padded.copyPixelsFromBuffer(buffer)
-        val cropped = Bitmap.createBitmap(padded, 0, 0, image.width, image.height)
-        padded.recycle()
-        return cropped
+        return try {
+            buffer.rewind()
+            padded.copyPixelsFromBuffer(buffer)
+            Bitmap.createBitmap(padded, 0, 0, image.width, image.height)
+        } finally {
+            padded.recycle()
+        }
     }
 
-    private fun stopCapture(finalize: Boolean) {
+    private fun runWatchdog() {
+        if (projection == null || finalizing) return
+        val now = SystemClock.elapsedRealtime()
+        if (healthMonitor.markStalledIfNeeded(now)) {
+            getSharedPreferences("runtime", MODE_PRIVATE).edit().putString("capture_health", "STALLED").apply()
+            DiagnosticStore.event("capture_stalled", captureStats(now) + mapOf("stall_timeout_ms" to STALL_TIMEOUT_MS))
+        }
+        if (lastHeartbeatAt == 0L || now - lastHeartbeatAt >= HEARTBEAT_INTERVAL_MS) {
+            lastHeartbeatAt = now
+            DiagnosticStore.event("capture_heartbeat", captureStats(now))
+        }
+    }
+
+    private fun captureStats(now: Long): Map<String, Any?> {
+        val health = healthMonitor.snapshot(now)
+        return mapOf(
+            "image_available_callbacks" to imageAvailableCallbacks.get(),
+            "images_acquired" to imagesAcquired.get(),
+            "image_acquire_failures" to imageAcquireFailures.get(),
+            "empty_images" to emptyImages.get(),
+            "paused_images_skipped" to pausedImagesSkipped.get(),
+            "processing_drops" to processingDrops.get(),
+            "interval_drops" to intervalDrops.get(),
+            "frames_saved" to framesSaved.get(),
+            "frames_analyzed" to framesAnalyzed.get(),
+            "bitmap_conversion_failures" to bitmapConversionFailures.get(),
+            "frame_save_failures" to frameSaveFailures.get(),
+            "processing_errors" to processingErrors.get(),
+            "active_duration_ms" to health.activeDurationMs,
+            "paused_duration_ms" to health.pausedDurationMs,
+            "last_saved_frame_age_ms" to health.lastFrameAgeMs,
+            "health_stalled" to health.stalled
+        )
+    }
+
+    private fun resetCaptureStats() {
+        imageAvailableCallbacks.set(0); imagesAcquired.set(0); imageAcquireFailures.set(0)
+        emptyImages.set(0); pausedImagesSkipped.set(0); processingDrops.set(0); intervalDrops.set(0)
+        framesSaved.set(0); framesAnalyzed.set(0); bitmapConversionFailures.set(0)
+        frameSaveFailures.set(0); processingErrors.set(0)
+    }
+
+    private fun stopCapture(finalize: Boolean, reason: String) {
         if (finalizing) return
         finalizing = true
-        getSharedPreferences("runtime", MODE_PRIVATE).edit().putBoolean("capture_active", false).putBoolean("capture_paused", false).apply()
-        DiagnosticStore.event("capture_stop_requested")
+        watchdogHandler.removeCallbacks(watchdog)
+        val now = SystemClock.elapsedRealtime()
+        val summary = healthMonitor.stop(now)
+        val expectedFrames = if (summary.activeDurationMs > 0L)
+            ceil(summary.activeDurationMs.toDouble() / FRAME_INTERVAL_MS.toDouble()).toLong() else 0L
+        val minimumExpectedFrames = if (summary.activeDurationMs > 0L)
+            ceil(summary.activeDurationMs.toDouble() / (FRAME_INTERVAL_MS * 1.5)).toLong().coerceAtLeast(1L) else 0L
+        val saved = framesSaved.get()
+        val coverage = if (expectedFrames > 0L) (saved.toDouble() / expectedFrames.toDouble()).coerceAtMost(1.0) else 0.0
+        val systemStopped = reason == "media_projection_stopped_by_system" || reason == "virtual_display_stopped_by_system"
+        val complete = saved > 0L && saved >= minimumExpectedFrames && !summary.stalled && !systemStopped
+
+        getSharedPreferences("runtime", MODE_PRIVATE).edit()
+            .putBoolean("capture_active", false).putBoolean("capture_paused", false)
+            .putString("capture_health", when {
+                systemStopped -> "PROJECTION_STOPPED"
+                complete -> "COMPLETE"
+                else -> "INCOMPLETE"
+            }).apply()
+
+        DiagnosticStore.event("capture_session_summary", mapOf(
+            "stop_reason" to reason,
+            "total_duration_ms" to summary.totalDurationMs,
+            "active_duration_ms" to summary.activeDurationMs,
+            "paused_duration_ms" to summary.pausedDurationMs,
+            "image_available_callbacks" to imageAvailableCallbacks.get(),
+            "images_acquired" to imagesAcquired.get(),
+            "image_acquire_failures" to imageAcquireFailures.get(),
+            "empty_images" to emptyImages.get(),
+            "paused_images_skipped" to pausedImagesSkipped.get(),
+            "processing_drops" to processingDrops.get(),
+            "interval_drops" to intervalDrops.get(),
+            "frames_saved" to saved,
+            "frames_analyzed" to framesAnalyzed.get(),
+            "bitmap_conversion_failures" to bitmapConversionFailures.get(),
+            "frame_save_failures" to frameSaveFailures.get(),
+            "processing_errors" to processingErrors.get(),
+            "frames_expected" to expectedFrames,
+            "minimum_expected_frames" to minimumExpectedFrames,
+            "frame_coverage_ratio" to coverage,
+            "last_saved_frame_age_ms" to summary.lastFrameAgeMs,
+            "stall_detected_at_stop" to summary.stalled,
+            "capture_complete" to complete
+        ))
+        DiagnosticStore.event("capture_stop_requested", mapOf("reason" to reason))
         releaseResources()
+
         if (finalize) {
             val archive = DiagnosticExporter.export(this)
-            if (archive != null && UploadConfigStore.isConfigured(this)) {
-                val request = OneTimeWorkRequestBuilder<DiagnosticsUploadWorker>()
-                    .setInputData(workDataOf(DiagnosticsUploadWorker.KEY_ARCHIVE to archive.absolutePath))
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
-                    .build()
-                WorkManager.getInstance(this).enqueueUniqueWork("nnbbot-upload-${archive.name}", ExistingWorkPolicy.KEEP, request)
-            }
+            if (archive != null && UploadConfigStore.isConfigured(this)) enqueueUpload(archive)
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
+    private fun enqueueUpload(archive: java.io.File) {
+        val request = OneTimeWorkRequestBuilder<DiagnosticsUploadWorker>()
+            .setInputData(workDataOf(DiagnosticsUploadWorker.KEY_ARCHIVE to archive.absolutePath))
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
+            .build()
+        WorkManager.getInstance(this).enqueueUniqueWork(
+            "nnbbot-upload-${archive.name}", ExistingWorkPolicy.KEEP, request
+        )
+    }
+
+    private fun setInactiveHealth(value: String) {
+        getSharedPreferences("runtime", MODE_PRIVATE).edit()
+            .putBoolean("capture_active", false).putBoolean("capture_paused", false)
+            .putString("capture_health", value).apply()
+    }
+
     private fun releaseResources() {
         if (releasing) return
         releasing = true
-        try { display?.release() } catch (_: Throwable) {}
-        display = null
-        try { reader?.setOnImageAvailableListener(null, null) } catch (_: Throwable) {}
-        try { reader?.close() } catch (_: Throwable) {}
-        reader = null
-        val oldProjection = projection
-        projection = null
-        try { oldProjection?.stop() } catch (_: Throwable) {}
-        captureThread?.quitSafely()
-        captureThread = null
-        captureHandler = null
-        releasing = false
+        try {
+            watchdogHandler.removeCallbacks(watchdog)
+            try { display?.release() } catch (_: Throwable) {}
+            display = null
+            try { reader?.setOnImageAvailableListener(null, null) } catch (_: Throwable) {}
+            try { reader?.close() } catch (_: Throwable) {}
+            reader = null
+            val oldProjection = projection
+            projection = null
+            val callback = projectionCallback
+            projectionCallback = null
+            if (oldProjection != null && callback != null) {
+                try { oldProjection.unregisterCallback(callback) } catch (_: Throwable) {}
+            }
+            try { oldProjection?.stop() } catch (_: Throwable) {}
+            captureThread?.quitSafely()
+            captureThread = null
+            captureHandler = null
+        } finally {
+            releasing = false
+        }
     }
 
     private fun createNotificationChannel() {
@@ -201,7 +445,11 @@ class CaptureService : Service() {
     }
 
     override fun onDestroy() {
-        getSharedPreferences("runtime", MODE_PRIVATE).edit().putBoolean("capture_active", false).apply()
+        watchdogHandler.removeCallbacks(watchdog)
+        if (projection != null && !finalizing) {
+            DiagnosticStore.event("capture_service_destroyed_unexpectedly")
+            setInactiveHealth("SERVICE_STOPPED")
+        }
         releaseResources()
         super.onDestroy()
     }
@@ -215,6 +463,10 @@ class CaptureService : Service() {
         const val RESULT_DATA = "projection_result_data"
         private const val CHANNEL = "nnbbot_capture"
         private const val NOTIFICATION_ID = 401
-        private const val FRAME_INTERVAL_MS = 1800L
+        private const val FRAME_INTERVAL_MS = 1_800L
+        private const val STALL_TIMEOUT_MS = 8_000L
+        private const val WATCHDOG_INTERVAL_MS = 2_000L
+        private const val HEARTBEAT_INTERVAL_MS = 15_000L
+        private const val IMAGE_READER_MAX_IMAGES = 2
     }
 }

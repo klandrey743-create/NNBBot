@@ -79,7 +79,7 @@ class ExplorationMapTest {
         )))
         val summary = map.summary()
         assertEquals(listOf("0011", "0000", "0000", "0000"), summary["mask_rows"])
-        assertEquals(listOf("UUV E".replace(" ", ""), "UUUU", "UUUU", "UUUU"), summary["state_rows"])
+        assertEquals(listOf("UUVE", "UUUU", "UUUU", "UUUU"), summary["state_rows"])
     }
 
     @Test fun rejectsVisibleCellsOutsideExploredGeometry() {

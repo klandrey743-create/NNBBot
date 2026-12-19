@@ -1,4 +1,4 @@
-package com.nbbbot
+package com.nbbot
 
 import android.app.Application
 import org.opencv.android.OpenCVLoader

@@ -8,7 +8,7 @@ concurrency:
   group: android-ci-${{ github.ref }}
   cancel-in-progress: true
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -37,3 +37,17 @@ jobs:
           name: NNBBot-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 14
+      - name: Prepare direct-download APK
+        if: github.event_name != 'pull_request'
+        run: cp app/build/outputs/apk/debug/app-debug.apk NNBBot.apk
+      - name: Publish APK to GitHub Releases
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: NNBBot build ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          files: NNBBot.apk
+          generate_release_notes: true
+          make_latest: true
+          fail_on_unmatched_files: true

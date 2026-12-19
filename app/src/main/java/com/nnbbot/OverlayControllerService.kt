@@ -60,6 +60,16 @@ class OverlayControllerService : Service() {
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(402, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else startForeground(402, notification)
+        // A process death kills the in-flight worker. Convert its persisted state
+        // to a retryable failure; the uploader will resume from cached blob SHAs.
+        if (runtimePrefs.getString(CaptureService.PREF_SESSION_STATE, CaptureService.SESSION_STATE_IDLE) ==
+            CaptureService.SESSION_STATE_UPLOADING
+        ) {
+            runtimePrefs.edit()
+                .putString(CaptureService.PREF_SESSION_STATE, CaptureService.SESSION_STATE_UPLOAD_FAILED)
+                .putString("upload_status_message", "Отправка прервана · нажми ОТПРАВИТЬ")
+                .apply()
+        }
         runtimePrefs.registerOnSharedPreferenceChangeListener(runtimeListener)
         if (android.provider.Settings.canDrawOverlays(this)) attachPanel()
     }
@@ -247,7 +257,6 @@ class OverlayControllerService : Service() {
                 else -> "Индикатор: нет активной диагностической сессии"
             }
         }
-        val current = runtimePrefs.getInt("upload_progress_current", 0)
         val total = runtimePrefs.getInt("upload_progress_total", 0)
         val stage = runtimePrefs.getString("upload_progress_stage", "").orEmpty()
         val error = runtimePrefs.getString("upload_status_message", "").orEmpty()

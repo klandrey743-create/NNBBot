@@ -19,6 +19,13 @@ object MinimapAnalyzer {
     private const val MIN_COMPONENT_AREA = 3.0
     private const val MAX_COMPONENTS_PER_COLOR = 24
 
+    // Inner playfield crop relative to the detected minimap ROI. Excludes the frame,
+    // corner ornaments and compass while leaving the changing dungeon map intact.
+    private const val CONTENT_LEFT = 38
+    private const val CONTENT_TOP = 58
+    private const val CONTENT_RIGHT_MARGIN = 38
+    private const val CONTENT_BOTTOM_MARGIN = 28
+
     fun analyze(bitmap: Bitmap): Map<String, Any?> {
         if (!OpenCVLoader.initLocal()) return mapOf(
             "status" to "opencv_unavailable",
@@ -70,21 +77,26 @@ object MinimapAnalyzer {
                 })
             }
 
+            val contentWidth = (width - CONTENT_LEFT - CONTENT_RIGHT_MARGIN).coerceAtLeast(1)
+            val contentHeight = (height - CONTENT_TOP - CONTENT_BOTTOM_MARGIN).coerceAtLeast(1)
+            val contentRegion = region.submat(Rect(CONTENT_LEFT, CONTENT_TOP, contentWidth, contentHeight))
             val red = Mat()
             val redLow = Mat()
             val redHigh = Mat()
             val cyan = Mat()
             val yellow = Mat()
             try {
-                Core.inRange(region, Scalar(0.0, 100.0, 100.0), Scalar(10.0, 255.0, 255.0), redLow)
-                Core.inRange(region, Scalar(170.0, 100.0, 100.0), Scalar(179.0, 255.0, 255.0), redHigh)
+                Core.inRange(contentRegion, Scalar(0.0, 100.0, 100.0), Scalar(10.0, 255.0, 255.0), redLow)
+                Core.inRange(contentRegion, Scalar(170.0, 100.0, 100.0), Scalar(179.0, 255.0, 255.0), redHigh)
                 Core.bitwise_or(redLow, redHigh, red)
-                Core.inRange(region, Scalar(80.0, 70.0, 90.0), Scalar(105.0, 255.0, 255.0), cyan)
-                Core.inRange(region, Scalar(18.0, 90.0, 100.0), Scalar(38.0, 255.0, 255.0), yellow)
-                val area = (width * height).toDouble().coerceAtLeast(1.0)
-                val geometry = MinimapGeometryExtractor.extract(region)
+                Core.inRange(contentRegion, Scalar(80.0, 70.0, 90.0), Scalar(105.0, 255.0, 255.0), cyan)
+                Core.inRange(contentRegion, Scalar(18.0, 90.0, 100.0), Scalar(38.0, 255.0, 255.0), yellow)
+                val area = (contentWidth * contentHeight).toDouble().coerceAtLeast(1.0)
+                val geometry = MinimapGeometryExtractor.extract(contentRegion)
                 return common + mapOf(
                     "status" to "features_extracted",
+                    "content_roi_in_minimap_crop" to listOf(CONTENT_LEFT, CONTENT_TOP, contentWidth, contentHeight),
+                    "content_roi_policy" to "EXCLUDE_FRAME_COMPASS_AND_CORNER_ORNAMENTS",
                     "red_fraction" to Core.countNonZero(red) / area,
                     "cyan_fraction" to Core.countNonZero(cyan) / area,
                     "yellow_fraction" to Core.countNonZero(yellow) / area,
@@ -95,7 +107,7 @@ object MinimapAnalyzer {
                     "semantic_result" to (geometry["semantic_result"] ?: "UNVERIFIED")
                 )
             } finally {
-                red.release(); redLow.release(); redHigh.release(); cyan.release(); yellow.release()
+                red.release(); redLow.release(); redHigh.release(); cyan.release(); yellow.release(); contentRegion.release()
             }
         } catch (t: Throwable) {
             return mapOf(

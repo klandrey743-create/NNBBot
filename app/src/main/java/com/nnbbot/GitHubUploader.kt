@@ -42,7 +42,8 @@ object GitHubUploader {
         }
     }
 
-    fun upload(context: Context, sessionDirectory: File): Boolean = try {
+    fun upload(context: Context, sessionDirectory: File): Boolean {
+        return try {
         val repo = UploadConfigStore.repository(context)
         val token = UploadConfigStore.token(context) ?: return false
         val diagnosticsRoot = File(context.filesDir, "diagnostics").canonicalFile
@@ -114,8 +115,9 @@ object GitHubUploader {
             .put("force", false)
         val updateUrl = "$base/git/refs/heads/${encodePathSegment(branch)}"
         patchJson(updateUrl, token, updatePayload) != null
-    } catch (_: Throwable) {
-        false
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun getJson(url: String, token: String): JSONObject? {

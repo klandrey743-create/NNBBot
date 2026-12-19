@@ -1,4 +1,4 @@
-package com.nbbbot
+package com.nbbot
 
 import android.content.Context
 import okhttp3.MediaType.Companion.toMediaType

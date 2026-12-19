@@ -32,11 +32,11 @@ class ExplorationMapTest {
         assertEquals("0000", rows[3])
     }
 
-    @Test fun repeatedFrameIncreasesHitsButDoesNotAddNewCells() {
+    @Test fun repeatedFrameKeepsTheSameLatestSnapshot() {
         val map = ExplorationMap(4)
         val frame = confirmedFrame(listOf("1000", "0000", "0000", "0000"))
         assertEquals(1, map.observe(frame))
-        assertEquals(0, map.observe(frame))
+        assertEquals(1, map.observe(frame))
         assertEquals(1, map.summary()["occupied_cells"])
         assertEquals(2, map.summary()["observations"])
         assertEquals(1, map.summary()["candidate_cells"])

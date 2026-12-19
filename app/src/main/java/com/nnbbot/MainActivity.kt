@@ -166,7 +166,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 status.text = when {
                     archive == null -> "Не удалось сохранить ZIP в Download. Проверь разрешения и журнал."
-                    uploadMessage != null -> "Архив сохранён: Download/" + archive.name + "\\n" + uploadMessage
+                    uploadMessage != null -> "Архив сохранён: Download/" + archive.name + "\\n" + uploadMessage.orEmpty()
                     else -> "Архив сохранён: Download/" + archive.name
                 }
             }

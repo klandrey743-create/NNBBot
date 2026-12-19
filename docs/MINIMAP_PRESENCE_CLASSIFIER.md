@@ -13,8 +13,8 @@ A frame is accepted only when all three cues pass thresholds. Missing or ambiguo
 ## Real recording samples
 
 Classifier unit tests use feature fractions measured from the uploaded 2026-12-18 recording:
-- around second 10: minimap overlay; compass 0.29, left rail 0.40, right rail 0.35 -> PRESENT;
-- around second 14: inventory/reward cards; compass 0.00, left rail 0.048, right rail 0.541 -> ABSENT.
+- around second 10: minimap overlay; compass 0.33696, left rail 0.38684, right rail 0.34546 -> PRESENT;
+- around second 14: inventory/reward cards; compass 0.00692, left rail 0.05249, right rail 0.55679 -> ABSENT.
 
 These are calibration samples, not a complete validation dataset. Thresholds must be evaluated against more gameplay, inventory, loading, combat, modal and resized-screen frames before the detector can be considered production-grade.
 

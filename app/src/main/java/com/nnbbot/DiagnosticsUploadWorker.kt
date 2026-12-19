@@ -1,4 +1,4 @@
-package com.nnbbot
+package com.nbbot
 
 import android.content.Context
 import androidx.work.CoroutineWorker

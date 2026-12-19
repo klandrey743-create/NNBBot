@@ -1,4 +1,4 @@
-package com.nbbbot
+package com.nbbot
 
 import android.app.NotificationChannel
 import android.app.NotificationManager

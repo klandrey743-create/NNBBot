@@ -22,8 +22,6 @@ class OverlayControllerService : Service() {
     private var wm: WindowManager? = null
     private var panel: View? = null
     private var params: WindowManager.LayoutParams? = null
-    private var sessionRequested = false
-    private var paused = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -75,21 +73,18 @@ class OverlayControllerService : Service() {
             })
         }
         addButton("▶") {
-            if (!sessionRequested) {
-                sessionRequested = true
-                paused = false
+            val prefs = getSharedPreferences("runtime", MODE_PRIVATE)
+            if (!prefs.getBoolean("capture_active", false)) {
                 startActivity(Intent(this, MainActivity::class.java).apply {
                     action = MainActivity.ACTION_START_CAPTURE
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 })
             } else {
-                paused = !paused
+                val paused = !prefs.getBoolean("capture_paused", false)
                 startService(Intent(this, CaptureService::class.java).setAction(if (paused) CaptureService.PAUSE else CaptureService.RESUME))
             }
         }
         addButton("■") {
-            sessionRequested = false
-            paused = false
             startService(Intent(this, CaptureService::class.java).setAction(CaptureService.STOP))
         }
         addButton("×") {

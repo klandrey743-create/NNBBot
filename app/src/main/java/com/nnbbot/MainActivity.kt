@@ -105,12 +105,7 @@ class MainActivity : Activity() {
         body.addView(button("Остановить сессию") {
             startService(Intent(this, CaptureService::class.java).setAction(CaptureService.STOP))
         })
-        body.addView(button("Создать диагностический ZIP") {
-            Thread {
-                val file = DiagnosticExporter.export(this)
-                runOnUiThread { status.text = file?.let { "Архив создан: ${it.name}" } ?: "Архив не создан. Проверь журнал." }
-            }.start()
-        })
+        body.addView(button("Создать диагностический ZIP") { createDiagnosticZip() })
         body.addView(TextView(this).apply {
             text = "Автоматическая отправка в приватный GitHub-репозиторий"
             textSize = 18f
@@ -147,6 +142,43 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this)
         scroll.addView(body)
         setContentView(scroll, ViewGroup.LayoutParams(-1, -1))
+    }
+
+
+    private fun createDiagnosticZip() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), DOWNLOAD_PERMISSION_REQUEST)
+            status.text = "Разреши доступ к файлам, чтобы сохранить ZIP в Download."
+            return
+        }
+        status.text = "Создаю диагностический ZIP и сохраняю в Download..."
+        Thread {
+            val archive = DiagnosticExporter.export(this)
+            var uploadMessage: String? = null
+            if (archive != null && UploadConfigStore.isConfigured(this)) {
+                uploadMessage = if (GitHubUploader.upload(this, archive)) {
+                    "Читаемые логи отправлены в приватный GitHub."
+                } else {
+                    "ZIP сохранён локально, но отправка в GitHub не удалась. Проверь подключение."
+                }
+            }
+            runOnUiThread {
+                status.text = when {
+                    archive == null -> "Не удалось сохранить ZIP в Download. Проверь разрешения и журнал."
+                    uploadMessage != null -> "Архив сохранён: Download/" + archive.name + "\\n" + uploadMessage
+                    else -> "Архив сохранён: Download/" + archive.name
+                }
+            }
+        }.start()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == DOWNLOAD_PERMISSION_REQUEST) {
+            if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) createDiagnosticZip()
+            else status.text = "Без разрешения Android не может сохранить ZIP в Download."
+        }
     }
 
     private fun checkForUpdates() {
@@ -261,5 +293,6 @@ class MainActivity : Activity() {
     companion object {
         const val ACTION_START_CAPTURE = "com.nnbbot.action.START_CAPTURE"
         private const val PROJECTION_REQUEST = 42
+        private const val DOWNLOAD_PERMISSION_REQUEST = 43
     }
 }

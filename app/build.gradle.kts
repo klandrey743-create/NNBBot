@@ -1,18 +1,49 @@
 plugins { id("com.android.application") }
+
+val workflowRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+val releaseVersionCode = 1000 + workflowRunNumber
+val releaseVersionName = "0.2.$workflowRunNumber"
+val signingStoreFile = System.getenv("NNBBOT_SIGNING_STORE_FILE")
+
 android {
     namespace = "com.nbbot"
     compileSdk = 36
     defaultConfig {
-        applicationId = "com.nbbot"
+        // Keep this package ID stable so updates are installed over the current app.
+        applicationId = "com.nbbot.debug"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = releaseVersionCode
+        versionName = releaseVersionName
         ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a") }
     }
-    buildTypes { debug { applicationIdSuffix = ".debug"; versionNameSuffix = "-debug" }; release { isMinifyEnabled = false; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro") } }
-    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    signingConfigs {
+        create("release") {
+            if (!signingStoreFile.isNullOrBlank()) {
+                storeFile = file(signingStoreFile)
+                storePassword = System.getenv("NNBBOT_SIGNING_STORE_PASSWORD")
+                keyAlias = System.getenv("NNBBOT_SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("NNBBOT_SIGNING_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+        }
+        release {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
 }
+
 dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.work:work-runtime-ktx:2.11.0")

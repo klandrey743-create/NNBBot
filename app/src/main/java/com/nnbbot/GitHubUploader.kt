@@ -181,7 +181,10 @@ object GitHubUploader {
         } catch (t: Throwable) {
             val code = (t as? GitHubApiException)?.code
             val message = errorMessage(t)
-            UploadResult(false, message, completed, total, code, activePath)
+            val contextualMessage = if (!activePath.isNullOrBlank() && completed < total) {
+                "$message Файл: ${activePath.take(80)}"
+            } else message
+            UploadResult(false, contextualMessage, completed, total, code, activePath)
         }
     }
 

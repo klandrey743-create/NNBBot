@@ -47,8 +47,8 @@ class CaptureService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             STOP -> stopCapture(true)
-            PAUSE -> { paused = true; DiagnosticStore.event("capture_paused") }
-            RESUME -> { paused = false; DiagnosticStore.event("capture_resumed") }
+            PAUSE -> { paused = true; getSharedPreferences("runtime", MODE_PRIVATE).edit().putBoolean("capture_paused", true).apply(); DiagnosticStore.event("capture_paused") }
+            RESUME -> { paused = false; getSharedPreferences("runtime", MODE_PRIVATE).edit().putBoolean("capture_paused", false).apply(); DiagnosticStore.event("capture_resumed") }
             START -> startCapture(intent)
         }
         return START_NOT_STICKY
@@ -102,6 +102,7 @@ class CaptureService : Service() {
                 "NNBBot-screen-capture", width, height, metrics.densityDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader!!.surface, null, captureHandler
             )
+            getSharedPreferences("runtime", MODE_PRIVATE).edit().putBoolean("capture_active", true).putBoolean("capture_paused", false).apply()
             DiagnosticStore.beginSession(width, height, Build.MODEL ?: "unknown", Build.VERSION.SDK_INT)
             DiagnosticStore.event("capture_started", mapOf("width" to width, "height" to height, "density_dpi" to metrics.densityDpi))
         } catch (t: Throwable) {
@@ -149,6 +150,7 @@ class CaptureService : Service() {
     }
 
     private fun stopCapture(finalize: Boolean) {
+        getSharedPreferences("runtime", MODE_PRIVATE).edit().putBoolean("capture_active", false).putBoolean("capture_paused", false).apply()
         DiagnosticStore.event("capture_stop_requested")
         releaseResources()
         if (finalize) {
@@ -191,6 +193,7 @@ class CaptureService : Service() {
     }
 
     override fun onDestroy() {
+        getSharedPreferences("runtime", MODE_PRIVATE).edit().putBoolean("capture_active", false).apply()
         releaseResources()
         super.onDestroy()
     }

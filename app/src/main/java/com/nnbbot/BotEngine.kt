@@ -1,6 +1,6 @@
 package com.nbbot
 
-enum class ScreenState { GREAT_HALL, DUNGEON_BRIEFING, LOADING_TRANSITION, DUNGEON_GAMEPLAY, COMBAT_VIEW, UNKNOWN }
+enum class ScreenState { GREAT_HALL, DUNGEON_BRIEFING, LOADING_TRANSITION, DUNGEON_GAMEPLAY, COMBAT_VIEW, MINIMAP_OPEN, UNKNOWN }
 enum class RunMode { ACTIVE, OBSERVE, RECOVERY, PAUSED, STOPPED }
 
 data class BotSnapshot(
@@ -13,8 +13,8 @@ data class BotSnapshot(
 )
 
 /**
- * Conservative perception supervisor. It accumulates spatial observations but does not
- * infer marker meaning, room topology, or issue gestures until those assumptions are validated.
+ * Conservative perception supervisor. A minimap overlay is not the same as a classified
+ * gameplay screen. Until the full screen classifier exists, every other screen remains UNKNOWN.
  */
 class BotEngine {
     @Volatile var snapshot: BotSnapshot = BotSnapshot()
@@ -24,12 +24,23 @@ class BotEngine {
 
     @Synchronized
     fun onFrame(analysis: Map<String, Any?>) {
-        val features = explorationMap.observe(analysis)
+        val presence = analysis["map_presence"] as? String
+        val confidence = (analysis["map_presence_confidence"] as? Number)?.toDouble() ?: 0.0
+        val confirmedMinimap = presence == MinimapPresence.PRESENT.name &&
+            confidence >= MinimapPresenceClassifier.MIN_ACCEPT_CONFIDENCE &&
+            analysis["status"] == "features_extracted"
+
+        val features = if (confirmedMinimap) explorationMap.observe(analysis) else 0
         snapshot = BotSnapshot(
-            screen = ScreenState.UNKNOWN,
+            screen = if (confirmedMinimap) ScreenState.MINIMAP_OPEN else ScreenState.UNKNOWN,
             mode = RunMode.OBSERVE,
-            confidence = 0.0,
-            lastEvent = if (features > 0) "minimap_features_observed" else "unverified_perception",
+            confidence = if (confirmedMinimap) confidence else 0.0,
+            lastEvent = when {
+                confirmedMinimap && features > 0 -> "minimap_features_observed"
+                confirmedMinimap -> "minimap_confirmed_without_features"
+                presence == MinimapPresence.ABSENT.name -> "minimap_not_present"
+                else -> "minimap_presence_unverified"
+            },
             candidateFeatureCount = features,
             mapObservations = explorationMap.observationCount
         )
@@ -38,6 +49,8 @@ class BotEngine {
             "run_mode" to snapshot.mode.name,
             "confidence" to snapshot.confidence,
             "analysis_status" to (analysis["status"] ?: "missing"),
+            "map_presence" to (presence ?: MinimapPresence.UNKNOWN.name),
+            "map_presence_confidence" to confidence,
             "candidate_feature_count" to features,
             "map_observations" to snapshot.mapObservations,
             "map_summary" to explorationMap.summary()
@@ -52,11 +65,7 @@ class BotEngine {
     }
 }
 
-/**
- * A persistent, deliberately unlabelled spatial memory of detected minimap features.
- * Grid coordinates are normalized to the minimap crop; this is a feature heatmap, not yet
- * a walkable-room map. That distinction prevents false navigation decisions.
- */
+/** Spatial memory of features from confirmed minimap frames; not a registered world map. */
 class ExplorationMap(private val gridSize: Int = 20) {
     private val visits = IntArray(gridSize * gridSize)
     private var observations = 0
@@ -64,7 +73,13 @@ class ExplorationMap(private val gridSize: Int = 20) {
 
     @Synchronized
     fun observe(analysis: Map<String, Any?>): Int {
-        if (analysis["status"] != "features_extracted") return 0
+        val presence = analysis["map_presence"] as? String
+        val confidence = (analysis["map_presence_confidence"] as? Number)?.toDouble() ?: 0.0
+        if (analysis["status"] != "features_extracted" ||
+            presence != MinimapPresence.PRESENT.name ||
+            confidence < MinimapPresenceClassifier.MIN_ACCEPT_CONFIDENCE
+        ) return 0
+
         observations++
         var count = 0
         listOf("red_components", "cyan_components", "yellow_components").forEach { key ->

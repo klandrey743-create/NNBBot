@@ -10,14 +10,8 @@ import org.opencv.core.Rect
 import org.opencv.core.Scalar
 import org.opencv.imgproc.Imgproc
 
-/**
- * Extracts candidate coloured objects from the minimap.
- *
- * The colours are deliberately NOT assigned game semantics yet: the player/exit/quest
- * marker identities must be confirmed against multiple recordings before navigation.
- */
+/** Extracts candidate colours only after the minimap frame structure is confirmed. */
 object MinimapAnalyzer {
-    // Calibrated against the 1220x2712 recording: x≈0..315, y≈1930..2260.
     private const val ROI_LEFT = 0.0
     private const val ROI_TOP = 1930.0 / 2712.0
     private const val ROI_RIGHT = 315.0 / 1220.0
@@ -26,7 +20,11 @@ object MinimapAnalyzer {
     private const val MAX_COMPONENTS_PER_COLOR = 24
 
     fun analyze(bitmap: Bitmap): Map<String, Any?> {
-        if (!OpenCVLoader.initLocal()) return mapOf("status" to "opencv_unavailable")
+        if (!OpenCVLoader.initLocal()) return mapOf(
+            "status" to "opencv_unavailable",
+            "map_presence" to MinimapPresence.UNKNOWN.name,
+            "map_presence_confidence" to 0.0
+        )
         val rgba = Mat()
         val rgb = Mat()
         val hsv = Mat()
@@ -41,6 +39,36 @@ object MinimapAnalyzer {
             val height = ((bitmap.height * (ROI_BOTTOM - ROI_TOP)).toInt()).coerceAtLeast(1).coerceAtMost(bitmap.height - y)
             region = hsv.submat(Rect(x, y, width, height))
 
+            val structural = measureStructure(region, width, height)
+            val presence = MinimapPresenceClassifier.classify(structural)
+            val common = mapOf(
+                "roi" to listOf(x, y, width, height),
+                "roi_normalized" to listOf(ROI_LEFT, ROI_TOP, ROI_RIGHT, ROI_BOTTOM),
+                "roi_reference" to mapOf(
+                    "screen_width_px" to 1220, "screen_height_px" to 2712,
+                    "left_px" to 0, "top_px" to 1930, "width_px" to 315, "height_px" to 330,
+                    "calibration" to "reviewed_video_2026-12-18"
+                ),
+                "source_resolution" to listOf(bitmap.width, bitmap.height),
+                "map_presence" to presence.presence.name,
+                "map_presence_confidence" to presence.confidence,
+                "map_presence_reason" to presence.reason,
+                "map_structure" to mapOf(
+                    "compass_gold_fraction" to structural?.compassGoldFraction,
+                    "left_rail_gold_fraction" to structural?.leftRailGoldFraction,
+                    "right_rail_gold_fraction" to structural?.rightRailGoldFraction
+                )
+            )
+            if (presence.presence != MinimapPresence.PRESENT ||
+                presence.confidence < MinimapPresenceClassifier.MIN_ACCEPT_CONFIDENCE
+            ) {
+                return common + ("status" to if (presence.presence == MinimapPresence.ABSENT) {
+                    "map_not_present"
+                } else {
+                    "map_presence_uncertain"
+                })
+            }
+
             val red = Mat()
             val redLow = Mat()
             val redHigh = Mat()
@@ -53,16 +81,8 @@ object MinimapAnalyzer {
                 Core.inRange(region, Scalar(80.0, 70.0, 90.0), Scalar(105.0, 255.0, 255.0), cyan)
                 Core.inRange(region, Scalar(18.0, 90.0, 100.0), Scalar(38.0, 255.0, 255.0), yellow)
                 val area = (width * height).toDouble().coerceAtLeast(1.0)
-                return mapOf(
+                return common + mapOf(
                     "status" to "features_extracted",
-                    "roi" to listOf(x, y, width, height),
-                    "roi_normalized" to listOf(ROI_LEFT, ROI_TOP, ROI_RIGHT, ROI_BOTTOM),
-                    "roi_reference" to mapOf(
-                        "screen_width_px" to 1220, "screen_height_px" to 2712,
-                        "left_px" to 0, "top_px" to 1930, "width_px" to 315, "height_px" to 330,
-                        "calibration" to "reviewed_video_2026-12-18"
-                    ),
-                    "source_resolution" to listOf(bitmap.width, bitmap.height),
                     "red_fraction" to Core.countNonZero(red) / area,
                     "cyan_fraction" to Core.countNonZero(cyan) / area,
                     "yellow_fraction" to Core.countNonZero(yellow) / area,
@@ -75,10 +95,42 @@ object MinimapAnalyzer {
                 red.release(); redLow.release(); redHigh.release(); cyan.release(); yellow.release()
             }
         } catch (t: Throwable) {
-            return mapOf("status" to "analysis_error", "error" to t.javaClass.simpleName)
+            return mapOf(
+                "status" to "analysis_error",
+                "error" to t.javaClass.simpleName,
+                "map_presence" to MinimapPresence.UNKNOWN.name,
+                "map_presence_confidence" to 0.0
+            )
         } finally {
             region?.release()
             rgba.release(); rgb.release(); hsv.release()
+        }
+    }
+
+    private fun measureStructure(region: Mat, width: Int, height: Int): MinimapPresenceFeatures? {
+        if (width < 160 || height < 160) return null
+        val gold = Mat()
+        try {
+            Core.inRange(region, Scalar(10.0, 45.0, 45.0), Scalar(38.0, 255.0, 255.0), gold)
+            fun fraction(left: Double, top: Double, right: Double, bottom: Double): Double {
+                val x1 = (width * left).toInt().coerceIn(0, width - 1)
+                val y1 = (height * top).toInt().coerceIn(0, height - 1)
+                val x2 = (width * right).toInt().coerceIn(x1 + 1, width)
+                val y2 = (height * bottom).toInt().coerceIn(y1 + 1, height)
+                val sample = gold.submat(Rect(x1, y1, x2 - x1, y2 - y1))
+                return try {
+                    Core.countNonZero(sample).toDouble() / ((x2 - x1) * (y2 - y1)).toDouble()
+                } finally {
+                    sample.release()
+                }
+            }
+            return MinimapPresenceFeatures(
+                compassGoldFraction = fraction(0.43, 0.0, 0.57, 0.07),
+                leftRailGoldFraction = fraction(0.03, 0.08, 0.07, 0.92),
+                rightRailGoldFraction = fraction(0.93, 0.08, 0.97, 0.92)
+            )
+        } finally {
+            gold.release()
         }
     }
 

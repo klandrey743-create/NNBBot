@@ -1,4 +1,4 @@
-package com.nbbbot
+package com.nbbot
 
 import android.Manifest
 import android.app.Activity
@@ -153,7 +153,7 @@ class MainActivity : Activity() {
 
     private fun isAccessibilityEnabled(): Boolean {
         val value = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        return value.split(':').any { it.equals("$packageName/com.nbbbot.NnbAccessibilityService", true) }
+        return value.split(':').any { it.equals("$packageName/com.nbbot.NnbAccessibilityService", true) }
     }
 
     private fun refresh() {

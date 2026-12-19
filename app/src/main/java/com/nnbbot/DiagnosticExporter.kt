@@ -38,6 +38,7 @@ object DiagnosticExporter {
             val eventsFile = File(session, "events.jsonl")
             var eventCount = 0
             var summary: JSONObject? = null
+            var bestSummaryScore = Long.MIN_VALUE
             val eventTypes = JSONObject()
             if (eventsFile.exists()) {
                 eventsFile.forEachLine { line ->
@@ -46,7 +47,17 @@ object DiagnosticExporter {
                         eventCount++
                         val type = event.optString("event_type", "unknown")
                         eventTypes.put(type, eventTypes.optInt(type, 0) + 1)
-                        if (type == "capture_session_summary") summary = event.optJSONObject("data")
+                        if (type == "capture_session_summary") {
+                            val candidate = event.optJSONObject("data")
+                            if (candidate != null) {
+                                val score = candidate.optLong("frames_saved", 0L) * 1_000_000L +
+                                    candidate.optLong("active_duration_ms", 0L)
+                                if (score > bestSummaryScore) {
+                                    bestSummaryScore = score
+                                    summary = candidate
+                                }
+                            }
+                        }
                     } catch (_: Throwable) {
                         eventTypes.put("malformed_event_lines", eventTypes.optInt("malformed_event_lines", 0) + 1)
                     }

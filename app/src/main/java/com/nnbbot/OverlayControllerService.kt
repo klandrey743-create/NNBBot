@@ -144,7 +144,7 @@ class OverlayControllerService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        uploadButton = TextView(this).apply {
+        val manualUploadButton = TextView(this).apply {
             text = "ОТПРАВИТЬ"
             textSize = 9f
             includeFontPadding = false
@@ -158,18 +158,20 @@ class OverlayControllerService : Service() {
             contentDescription = "Вручную отправить завершённую диагностическую сессию в GitHub"
             setOnClickListener { uploadCurrentSession() }
         }
-        uploadRow.addView(uploadButton, LinearLayout.LayoutParams(dp(88), dp(16)).apply {
+        uploadButton = manualUploadButton
+        uploadRow.addView(manualUploadButton, LinearLayout.LayoutParams(dp(88), dp(16)).apply {
             marginEnd = dp(3)
         })
 
-        uploadIndicator = TextView(this).apply {
+        val indicatorView = TextView(this).apply {
             text = "●"
             textSize = 13f
             includeFontPadding = false
             gravity = Gravity.CENTER
             contentDescription = "Индикатор состояния диагностической записи"
         }
-        uploadRow.addView(uploadIndicator, LinearLayout.LayoutParams(dp(14), dp(16)))
+        uploadIndicator = indicatorView
+        uploadRow.addView(indicatorView, LinearLayout.LayoutParams(dp(14), dp(16)))
         container.addView(uploadRow, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(20)
         ).apply { topMargin = dp(2) })

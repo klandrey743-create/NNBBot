@@ -16,6 +16,7 @@ object DiagnosticStore {
     private lateinit var app: Context
     @Volatile private var initialized = false
     private val sequence = AtomicLong(0)
+    private val frameSequence = AtomicLong(0)
     @Volatile private var directory: File? = null
     private var startElapsed = 0L
 
@@ -26,6 +27,7 @@ object DiagnosticStore {
         directory = File(app.filesDir, "diagnostics/$id").apply { mkdirs() }
         startElapsed = SystemClock.elapsedRealtime()
         sequence.set(0)
+        frameSequence.set(0)
         File(directory, "session_info.json").writeText(JSONObject()
             .put("session_id", id).put("started_at_utc", utcNow())
             .put("screen_width", width).put("screen_height", height)
@@ -46,13 +48,26 @@ object DiagnosticStore {
         FileOutputStream(File(dir, "events.jsonl"), true).bufferedWriter().use { writer -> writer.append(json.toString()); writer.newLine() }
     }
 
-    @Synchronized fun recordFrame(bitmap: Bitmap, elapsed: Long) {
-        val dir = directory ?: return
+    @Synchronized fun recordFrame(bitmap: Bitmap, elapsed: Long): File? {
+        val dir = directory ?: return null
         val frames = File(dir, "frames/original").apply { mkdirs() }
-        val file = File(frames, "frame_${sequence.incrementAndGet()}_$elapsed.jpg")
-        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+        val frameNumber = frameSequence.incrementAndGet()
+        val file = File(frames, "frame_${frameNumber}_${elapsed}.jpg")
+        val compressed = FileOutputStream(file).use {
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 82, it)
+        }
+        if (!compressed || !file.exists() || file.length() <= 0L) {
+            file.delete()
+            return null
+        }
         trimFrames(frames)
-        event("frame_saved", mapOf("file" to file.relativeTo(dir).path, "width" to bitmap.width, "height" to bitmap.height))
+        event("frame_saved", mapOf(
+            "file" to file.relativeTo(dir).path,
+            "width" to bitmap.width,
+            "height" to bitmap.height,
+            "bytes" to file.length()
+        ))
+        return file
     }
 
     private fun trimFrames(directory: File) {

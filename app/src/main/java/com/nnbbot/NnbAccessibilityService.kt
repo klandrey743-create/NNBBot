@@ -1,4 +1,4 @@
-package com.nbbbot
+package com.nbbot
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription

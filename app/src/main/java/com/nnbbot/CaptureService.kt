@@ -37,6 +37,7 @@ class CaptureService : Service() {
     private var captureThread: HandlerThread? = null
     private var captureHandler: Handler? = null
     private var lastFrameAt = 0L
+    @Volatile private var paused = false
     private val processing = AtomicBoolean(false)
     @Volatile private var releasing = false
 
@@ -45,7 +46,8 @@ class CaptureService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             STOP -> stopCapture(true)
-            PAUSE -> DiagnosticStore.event("capture_paused")
+            PAUSE -> { paused = true; DiagnosticStore.event("capture_paused") }
+            RESUME -> { paused = false; DiagnosticStore.event("capture_resumed") }
             START -> startCapture(intent)
         }
         return START_NOT_STICKY
@@ -53,6 +55,7 @@ class CaptureService : Service() {
 
     private fun startCapture(intent: Intent) {
         if (projection != null) return
+        paused = false
         createNotificationChannel()
         val notification = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_camera)
@@ -112,6 +115,7 @@ class CaptureService : Service() {
         val image = try { source.acquireLatestImage() } catch (_: Throwable) { null } ?: return
         if (!processing.compareAndSet(false, true)) { image.close(); return }
         try {
+            if (paused) return
             val now = SystemClock.elapsedRealtime()
             if (now - lastFrameAt < FRAME_INTERVAL_MS) return
             lastFrameAt = now
@@ -193,6 +197,7 @@ class CaptureService : Service() {
         const val START = "com.nnbbot.capture.START"
         const val STOP = "com.nnbbot.capture.STOP"
         const val PAUSE = "com.nnbbot.capture.PAUSE"
+        const val RESUME = "com.nnbbot.capture.RESUME"
         const val RESULT_CODE = "projection_result_code"
         const val RESULT_DATA = "projection_result_data"
         private const val CHANNEL = "nnbbot_capture"

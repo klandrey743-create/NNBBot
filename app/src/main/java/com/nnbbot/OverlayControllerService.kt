@@ -29,12 +29,17 @@ class OverlayControllerService : Service() {
     private var playButton: TextView? = null
     private var uploadButton: TextView? = null
     private var uploadIndicator: TextView? = null
+    private var uploadStatus: TextView? = null
     private val runtimePrefs by lazy { getSharedPreferences("runtime", MODE_PRIVATE) }
     private val runtimeListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "capture_active" || key == "capture_paused") refreshPlayButton()
         if (key == CaptureService.PREF_SESSION_STATE ||
             key == CaptureService.PREF_SESSION_DIRECTORY ||
-            key == "capture_active"
+            key == "capture_active" ||
+            key == "upload_progress_current" ||
+            key == "upload_progress_total" ||
+            key == "upload_progress_stage" ||
+            key == "upload_status_message"
         ) refreshUploadButton()
     }
 
@@ -179,6 +184,22 @@ class OverlayControllerService : Service() {
             LinearLayout.LayoutParams.MATCH_PARENT, dp(20)
         ).apply { topMargin = dp(2) })
 
+        val statusView = TextView(this).apply {
+            text = " "
+            textSize = 8f
+            includeFontPadding = false
+            setTextColor(Color.LTGRAY)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = dp(124)
+            contentDescription = "Краткий статус загрузки диагностической сессии"
+        }
+        uploadStatus = statusView
+        container.addView(statusView, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(12)
+        ))
+
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else @Suppress("DEPRECATION") (WindowManager.LayoutParams.TYPE_PHONE)
         params = WindowManager.LayoutParams(
@@ -218,13 +239,26 @@ class OverlayControllerService : Service() {
             setTextColor(color)
             contentDescription = when (state) {
                 CaptureService.SESSION_STATE_RECORDING -> "Жёлтый индикатор: лог записывается"
-                CaptureService.SESSION_STATE_UPLOADED -> "Зелёный индикатор: лог отправлен в GitHub"
+                CaptureService.SESSION_STATE_UPLOADED -> "Зелёный индикатор: вся папка лога опубликована и проверена"
                 CaptureService.SESSION_STATE_FINALIZING -> "Красный индикатор: запись остановлена, файлы подготавливаются"
                 CaptureService.SESSION_STATE_READY,
                 CaptureService.SESSION_STATE_UPLOADING,
-                CaptureService.SESSION_STATE_UPLOAD_FAILED -> "Красный индикатор: запись остановлена, лог ещё не отправлен"
+                CaptureService.SESSION_STATE_UPLOAD_FAILED -> "Красный индикатор: запись остановлена, лог ещё не отправлен полностью"
                 else -> "Индикатор: нет активной диагностической сессии"
             }
+        }
+        val current = runtimePrefs.getInt("upload_progress_current", 0)
+        val total = runtimePrefs.getInt("upload_progress_total", 0)
+        val stage = runtimePrefs.getString("upload_progress_stage", "").orEmpty()
+        val error = runtimePrefs.getString("upload_status_message", "").orEmpty()
+        uploadStatus?.text = when (state) {
+            CaptureService.SESSION_STATE_RECORDING -> "Запись лога"
+            CaptureService.SESSION_STATE_FINALIZING -> "Сохранение файлов…"
+            CaptureService.SESSION_STATE_UPLOADING -> if (total > 0) "$stage" else "Подключение к GitHub…"
+            CaptureService.SESSION_STATE_UPLOADED -> "Готово · $total файлов"
+            CaptureService.SESSION_STATE_UPLOAD_FAILED -> error.ifBlank { "Ошибка отправки · повтори" }
+            CaptureService.SESSION_STATE_READY -> "Остановлено · готово к отправке"
+            else -> " "
         }
         uploadButton?.apply {
             text = when (state) {
@@ -263,24 +297,35 @@ class OverlayControllerService : Service() {
             return
         }
 
-        runtimePrefs.edit().putString(CaptureService.PREF_SESSION_STATE, CaptureService.SESSION_STATE_UPLOADING).apply()
+        runtimePrefs.edit()
+            .putString(CaptureService.PREF_SESSION_STATE, CaptureService.SESSION_STATE_UPLOADING)
+            .putInt("upload_progress_current", 0)
+            .putInt("upload_progress_total", 0)
+            .putString("upload_progress_stage", "Подключение к GitHub…")
+            .putString("upload_status_message", "")
+            .apply()
         refreshUploadButton()
         Thread {
-            val uploaded = GitHubUploader.upload(this, sessionDirectory)
+            val result = GitHubUploader.upload(this, sessionDirectory) { progress ->
+                runtimePrefs.edit()
+                    .putInt("upload_progress_current", progress.completed)
+                    .putInt("upload_progress_total", progress.total)
+                    .putString("upload_progress_stage", progress.stage)
+                    .apply()
+            }
             val currentPath = runtimePrefs.getString(CaptureService.PREF_SESSION_DIRECTORY, null)
             val currentState = runtimePrefs.getString(CaptureService.PREF_SESSION_STATE, CaptureService.SESSION_STATE_IDLE)
             if (currentPath == sessionDirectory.absolutePath && currentState == CaptureService.SESSION_STATE_UPLOADING) {
-                runtimePrefs.edit().putString(
-                    CaptureService.PREF_SESSION_STATE,
-                    if (uploaded) CaptureService.SESSION_STATE_UPLOADED else CaptureService.SESSION_STATE_UPLOAD_FAILED
-                ).apply()
+                runtimePrefs.edit()
+                    .putString(
+                        CaptureService.PREF_SESSION_STATE,
+                        if (result.success) CaptureService.SESSION_STATE_UPLOADED else CaptureService.SESSION_STATE_UPLOAD_FAILED
+                    )
+                    .putString("upload_status_message", result.message)
+                    .apply()
             }
             Handler(Looper.getMainLooper()).post {
-                Toast.makeText(
-                    this,
-                    if (uploaded) "Сессия отправлена в GitHub." else "Не удалось отправить сессию. Нажми ОТПРАВИТЬ ещё раз.",
-                    Toast.LENGTH_LONG
-                ).show()
+                Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
                 refreshUploadButton()
             }
         }.start()

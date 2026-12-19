@@ -1,48 +1,83 @@
-# NNBBot implementation status — 0.1.0
+# NNBBot — текущий статус и план
 
-## Current repository baseline
+**Сверено:** 19 декабря 2026  
+**Основной репозиторий:** `klandrey743-create/NNBBot`, ветка `main`  
+**Последняя проверенная сборка:** Release `build-94-1`; GitHub Actions run #94 — `success`.
 
-- Android package: `com.nbbbot`; debug package suffix: `.debug`.
-- minSdk 26, compileSdk 36, targetSdk 36.
-- Kotlin, Android Gradle Plugin 9.4.1, Gradle 9.6.0, JDK 17.
-- OpenCV Android AAR from Maven Central.
-- GitHub Actions: unit tests, lint, debug APK artifact.
+## 1. Цель
 
-## Implemented in this first source drop
+Бот должен сам:
+1. распознавать экран и состояние игры;
+2. читать мини-карту и понимать положение игрока;
+3. строить карту комнат и переходов;
+4. выбирать следующий маршрут;
+5. выполнять нажатие и проверять, что игра действительно отреагировала.
 
-- Native setup screen with overlay and AccessibilityService status checks.
-- User-mediated MediaProjection consent and foreground capture service.
-- Floating Play/Pause, Stop and Close controller.
-- Gesture-only AccessibilityService declaration; it does not inspect app window content.
-- Sampled original screenshots in app-private storage.
-- OpenCV minimap ROI extraction and red/cyan/yellow candidate masks using normalized provisional ROI.
-- JSONL diagnostic events, report/manifest, SHA-256 and ZIP export.
-- Optional WorkManager upload to GitHub Release Assets in a private repository.
-- Fine-grained token entered on-device and encrypted at rest with Android Keystore; public repositories are rejected.
-- Observe-only supervisory state engine and unit tests.
+**Автоматические игровые нажатия пока выключены — это правильно на текущем этапе.**
 
-## Not yet implemented / must not be represented as complete
+## 2. Что уже работает
 
-1. Reliable screen classification and OCR.
-2. Minimap calibration across device sizes, UI scaling and game states.
-3. Semantic detection of player, enemies, doors, explored geometry and exit.
-4. World map persistence, frontier detection, reachability, route planning and floor transition.
-5. Full processed/interpretation overlays, state history and performance telemetry.
-6. Robust uploader behavior for rate limits, expired tokens, large archives, duplicate/retry edge cases and server-side retention.
-7. Real-device validation of MediaProjection lifecycle, overlay FGS policy, gesture service and pause/resume.
-8. Stable release signing key and automated signed release workflow.
+- Захват экрана через MediaProjection, сервис и плавающая панель управления.
+- Сохранение кадров и диагностических событий.
+- Контроль зависания захвата и одна попытка восстановления поверхности.
+- Экспорт диагностического ZIP в Download.
+- Выгрузка архива и читаемых журналов в приватный GitHub-репозиторий.
+- AccessibilityService умеет отправлять жест-нажатие, но игровой движок пока его не вызывает.
 
-## First device run
+## 3. Что пока только заготовка
 
-1. Install the CI debug APK.
-2. Open NNBBot and grant overlay permission.
-3. Enable NNBBot gesture service in Android Accessibility settings.
-4. Return to NNBBot and grant screen capture consent for each new capture session.
-5. Start the game; the bot remains observe-only.
-6. Stop the session to create a local diagnostic ZIP.
-7. Create a separate private diagnostics repository and a fine-grained token restricted to that repository (Contents read/write, Metadata read). Enter it in the app and test connection.
-8. Upload only after verifying the target repository is private. Review the archive before sharing it.
+- `MinimapAnalyzer`: вырезает предполагаемую область и считает цветовые маски. Комнаты, коридоры, игрок и цели ещё не распознаются.
+- `BotEngine`: все кадры пока помечает как `UNKNOWN / OBSERVE`, confidence = 0.
+- Планировщика маршрута, памяти карты и проверки результата нажатия ещё нет.
+- События ручных касаний пользователя в текущем логе не фиксируются.
 
-## Engineering rule
+## 4. Что показали материалы
 
-Do not enable game actions until screen classification, map interpretation, planner output and action-result verification are replay-tested on real captured frames. CI success is not a substitute for device testing.
+### Запись игры от 18.12
+
+Файл из чата `Screenrecorder-2026-12-18-19-30-49-952.mp4`: 98,6 секунды, 1220×2712, 30 fps.
+
+- На мини-карте видны комнаты, соединяющие коридоры и области с диагональной штриховкой.
+- Видны яркий маркер и голубой ромб; их точный смысл пока не подтверждён.
+- Мини-карта присутствует при исследовании подземелья, но пропадает на экранах боя/выбора.
+- Предварительная область мини-карты на этом разрешении: примерно **x=0–315, y=1930–2260**.
+- Текущая область в коде: **x=0–231, y=1939–2291**. Она обрезает правую часть карты и захватывает лишнюю область снизу. Её нужно откалибровать заново.
+
+### Диагностическая сессия от 19.12
+
+[Папка сессии](https://github.com/klandrey743-create/NNBBot-diagnostics/tree/main/sessions/session-20261219-142506-3362) · [События](https://github.com/klandrey743-create/NNBBot-diagnostics/blob/main/sessions/session-20261219-142506-3362/events.jsonl) · [Обзор кадров](https://github.com/klandrey743-create/NNBBot-diagnostics/blob/main/sessions/session-20261219-142506-3362/analysis_overview.jpg)
+
+По реальному событию завершения `evt-244`:
+- 138,4 секунды захвата;
+- 77 кадров сохранено и 77 проанализировано;
+- 77 ожидаемых кадров, покрытие 100%;
+- ошибок получения, преобразования, сохранения и обработки кадров — 0;
+- зависаний — 0;
+- интервал между кадрами — около 1,8 секунды.
+
+**Вывод:** захват и сбор данных работоспособны. Данных достаточно, чтобы начинать разработку распознавания мини-карты, но пока недостаточно для безопасного автопрохождения.
+
+## 5. Обнаруженные проблемы диагностики
+
+В текущей сессии сами события показывают успешный захват, но сводные файлы противоречат им:
+- `events.jsonl` содержит 260 событий;
+- `report.json` содержит 254 события и ошибочно пишет `capture_complete=false`, `frames_saved_total=0`;
+- `manifest.json` описывает старую версию `events.jsonl` (81 744 байта вместо текущих 83 240).
+
+Причина в коде: экспортёр безусловно выбирает **последнее** событие `capture_session_summary`. Повторные команды STOP создали нулевые сводки после настоящего успешного завершения (`evt-244`) и испортили итоговый отчёт. Кроме того, часть событий записывается уже после формирования отчёта и манифеста.
+
+Это нужно исправить до того, как мы начнём полагаться на автоматические отчёты.
+
+## 6. Следующие шаги — в правильном порядке
+
+1. **Починить диагностику:** сделать STOP идемпотентным; выбирать достоверную сводку по фактическим кадрам/длительности; синхронно формировать report, manifest и events.
+2. **Откалибровать мини-карту:** исправить ROI; сохранять отдельные полноразмерные вырезки мини-карты и репрезентативные кадры.
+3. **Сделать распознавание:** границы карты, комнаты, коридоры, маркер игрока, маркеры целей; отдельно определять экраны боя, выбора, перехода и награды.
+4. **Построить карту и маршрут:** связывать комнаты переходами, помнить посещённые области и находить ближайшие неисследованные выходы.
+5. **Проверить движение вручную под наблюдением:** одно нажатие → ожидание → проверка сдвига маркера/изменения карты → повтор или перестроение маршрута при неудаче.
+
+## 7. Условие включения автопрохождения
+
+Не включать автономные нажатия, пока распознавание не проверено на нескольких независимых записях, карта не воспроизводится по кадрам, а каждое действие не подтверждается изменением состояния игры. При низкой уверенности бот должен останавливаться, а не угадывать.
+
+**Ближайшая задача разработки:** сначала исправить отчётность, затем откалибровать и выделять мини-карту. Не писать пока сложный ИИ-планировщик поверх ненадёжного входа.

@@ -6,13 +6,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExplorationMapTest {
-    private fun confirmedFrame(rows: List<String>) = mapOf(
+    private fun confirmedFrame(rows: List<String>, visibleRows: List<String>? = null) = mapOf(
         "status" to "features_extracted",
         "map_presence" to MinimapPresence.PRESENT.name,
         "map_presence_confidence" to 0.95,
         "geometry" to mapOf(
             "status" to "geometry_candidate_extracted",
-            "explored_mask_rows" to rows
+            "explored_mask_rows" to rows,
+            "visible_mask_rows" to (visibleRows ?: List(rows.size) { "0".repeat(rows.first().length) })
         )
     )
 
@@ -64,4 +65,45 @@ class ExplorationMapTest {
         assertFalse(map.summary()["world_map_ready"] as Boolean)
         assertTrue((map.summary()["registration_status"] as String).contains("NOT_REGISTERED"))
     }
+
+    @Test fun accumulatesExploredCellsButReplacesCurrentVisibleLayer() {
+        val map = ExplorationMap(4)
+        assertEquals(2, map.observe(confirmedFrame(
+            listOf("1100", "0000", "0000", "0000"),
+            listOf("1000", "0000", "0000", "0000")
+        )))
+        assertEquals(2, map.observe(confirmedFrame(
+            listOf("0011", "0000", "0000", "0000"),
+            listOf("0010", "0000", "0000", "0000")
+        )))
+        val summary = map.summary()
+        assertEquals(listOf("1111", "0000", "0000", "0000"), summary["mask_rows"])
+        assertEquals(listOf("EEVE", "UUUU", "UUUU", "UUUU"), summary["state_rows"])
+    }
+
+    @Test fun rejectsVisibleCellsOutsideExploredGeometry() {
+        val map = ExplorationMap(4)
+        assertEquals(0, map.observe(confirmedFrame(
+            listOf("1000", "0000", "0000", "0000"),
+            listOf("0100", "0000", "0000", "0000")
+        )))
+        assertEquals(0, map.observationCount)
+        assertEquals(listOf("UUUU", "UUUU", "UUUU", "UUUU"), map.summary()["state_rows"])
+    }
+
+    @Test fun unconfirmedFramesDoNotEraseLatestVisibleLayer() {
+        val map = ExplorationMap(4)
+        map.observe(confirmedFrame(
+            listOf("1100", "0000", "0000", "0000"),
+            listOf("1000", "0000", "0000", "0000")
+        ))
+        val absent = confirmedFrame(
+            listOf("0000", "0000", "0000", "0000"),
+            listOf("0000", "0000", "0000", "0000")
+        ).toMutableMap()
+        absent["map_presence"] = MinimapPresence.ABSENT.name
+        assertEquals(0, map.observe(absent))
+        assertEquals(listOf("VEUU", "UUUU", "UUUU", "UUUU"), map.summary()["state_rows"])
+    }
+
 }

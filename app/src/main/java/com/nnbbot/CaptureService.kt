@@ -1,4 +1,4 @@
-package com.nnbbot
+package com.nbbot
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -79,7 +79,7 @@ class CaptureService : Service() {
 
         try {
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            val activeProjection = manager.getMediaProjection(resultCode, data)
+            val activeProjection = manager.getMediaProjection(resultCode, data) ?: throw IllegalStateException("MediaProjection unavailable")
             projection = activeProjection
             val metrics = DisplayMetrics()
             @Suppress("DEPRECATION")

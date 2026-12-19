@@ -120,7 +120,7 @@ class OverlayControllerService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     p.x = (x - (event.rawX - rawX).toInt()).coerceAtLeast(0)
                     p.y = (y + (event.rawY - rawY).toInt()).coerceAtLeast(0)
-                    wm?.updateViewLayout(panel, p)
+                    panel?.let { wm?.updateViewLayout(it, p) }
                     return true
                 }
                 MotionEvent.ACTION_UP -> return true

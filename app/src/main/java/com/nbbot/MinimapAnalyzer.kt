@@ -9,6 +9,7 @@ import org.opencv.core.Mat
 import org.opencv.core.Rect
 import org.opencv.core.Scalar
 import org.opencv.imgproc.Imgproc
+import kotlin.math.roundToInt
 
 /** Extracts minimap candidates only after the minimap frame structure is confirmed. */
 object MinimapAnalyzer {
@@ -19,12 +20,14 @@ object MinimapAnalyzer {
     private const val MIN_COMPONENT_AREA = 3.0
     private const val MAX_COMPONENTS_PER_COLOR = 24
 
-    // Inner playfield crop relative to the detected minimap ROI. Excludes the frame,
-    // corner ornaments and compass while leaving the changing dungeon map intact.
-    private const val CONTENT_LEFT = 38
-    private const val CONTENT_TOP = 96
-    private const val CONTENT_RIGHT_MARGIN = 38
-    private const val CONTENT_BOTTOM_MARGIN = 28
+    // Inner playfield margins calibrated at a 315x330 minimap ROI. Scale them
+    // with the actual detected ROI dimensions to preserve relative crop geometry.
+    private const val REFERENCE_ROI_WIDTH = 315.0
+    private const val REFERENCE_ROI_HEIGHT = 330.0
+    private const val CONTENT_LEFT_REFERENCE = 38.0
+    private const val CONTENT_TOP_REFERENCE = 96.0
+    private const val CONTENT_RIGHT_REFERENCE = 38.0
+    private const val CONTENT_BOTTOM_REFERENCE = 28.0
 
     fun analyze(bitmap: Bitmap): Map<String, Any?> {
         if (!OpenCVLoader.initLocal()) return mapOf(
@@ -77,9 +80,12 @@ object MinimapAnalyzer {
                 })
             }
 
-            val contentWidth = (width - CONTENT_LEFT - CONTENT_RIGHT_MARGIN).coerceAtLeast(1)
-            val contentHeight = (height - CONTENT_TOP - CONTENT_BOTTOM_MARGIN).coerceAtLeast(1)
-            val contentRegion = region.submat(Rect(CONTENT_LEFT, CONTENT_TOP, contentWidth, contentHeight))
+            val contentBounds = computeContentRoi(width, height)
+            val contentLeft = contentBounds[0]
+            val contentTop = contentBounds[1]
+            val contentWidth = contentBounds[2]
+            val contentHeight = contentBounds[3]
+            val contentRegion = region.submat(Rect(contentLeft, contentTop, contentWidth, contentHeight))
             val red = Mat()
             val redLow = Mat()
             val redHigh = Mat()
@@ -95,7 +101,7 @@ object MinimapAnalyzer {
                 val geometry = MinimapGeometryExtractor.extract(contentRegion)
                 return common + mapOf(
                     "status" to "features_extracted",
-                    "content_roi_in_minimap_crop" to listOf(CONTENT_LEFT, CONTENT_TOP, contentWidth, contentHeight),
+                    "content_roi_in_minimap_crop" to contentBounds,
                     "content_roi_policy" to "EXCLUDE_FRAME_COMPASS_AND_CORNER_ORNAMENTS",
                     "red_fraction" to Core.countNonZero(red) / area,
                     "cyan_fraction" to Core.countNonZero(cyan) / area,
@@ -120,6 +126,17 @@ object MinimapAnalyzer {
             region?.release()
             rgba.release(); rgb.release(); hsv.release()
         }
+    }
+
+    internal fun computeContentRoi(width: Int, height: Int): List<Int> {
+        require(width > 0 && height > 0) { "ROI dimensions must be positive" }
+        val left = (CONTENT_LEFT_REFERENCE * width / REFERENCE_ROI_WIDTH).roundToInt()
+        val top = (CONTENT_TOP_REFERENCE * height / REFERENCE_ROI_HEIGHT).roundToInt()
+        val right = (CONTENT_RIGHT_REFERENCE * width / REFERENCE_ROI_WIDTH).roundToInt()
+        val bottom = (CONTENT_BOTTOM_REFERENCE * height / REFERENCE_ROI_HEIGHT).roundToInt()
+        val contentWidth = (width - left - right).coerceAtLeast(1)
+        val contentHeight = (height - top - bottom).coerceAtLeast(1)
+        return listOf(left, top, contentWidth, contentHeight)
     }
 
     private fun measureStructure(region: Mat, width: Int, height: Int): MinimapPresenceFeatures? {

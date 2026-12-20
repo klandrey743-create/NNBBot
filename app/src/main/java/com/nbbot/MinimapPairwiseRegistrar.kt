@@ -144,7 +144,7 @@ object MinimapPairwiseRegistrar {
 
                 if (goodMatches < 3) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
-                    return@synchronized rejected("TOO_FEW_MUTUAL_MATCHES", currentPoints.size, goodMatches, sourceFrameName, currentFrameName)
+                    return@synchronized rejected("TOO_FEW_MUTUAL_MATCHES", currentPoints.size, ratioTestMatches, goodMatches, sourceFrameName, currentFrameName)
                 }
 
                 from.fromList(fromPoints)
@@ -159,7 +159,7 @@ object MinimapPairwiseRegistrar {
                 estimated.release()
                 if (transform.empty() || transform.rows() != 2 || transform.cols() != 3) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
-                    return@synchronized rejected("RANSAC_TRANSFORM_UNAVAILABLE", currentPoints.size, goodMatches, sourceFrameName, currentFrameName)
+                    return@synchronized rejected("RANSAC_TRANSFORM_UNAVAILABLE", currentPoints.size, ratioTestMatches, goodMatches, sourceFrameName, currentFrameName)
                 }
 
                 val a = transform.get(0, 0)?.firstOrNull()
@@ -168,7 +168,7 @@ object MinimapPairwiseRegistrar {
                 val ty = transform.get(1, 2)?.firstOrNull()
                 if (a == null || b == null || tx == null || ty == null) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
-                    return@synchronized rejected("INVALID_TRANSFORM_MATRIX", currentPoints.size, goodMatches, sourceFrameName, currentFrameName)
+                    return@synchronized rejected("INVALID_TRANSFORM_MATRIX", currentPoints.size, ratioTestMatches, goodMatches, sourceFrameName, currentFrameName)
                 }
                 val scale = sqrt(a * a + b * b)
                 val rotation = Math.toDegrees(atan2(b, a))
@@ -308,7 +308,7 @@ object MinimapPairwiseRegistrar {
         previousFrameName = frameName
     }
 
-    private fun rejected(reason: String, keypoints: Int, matches: Int, sourceFrame: String?, targetFrame: String?) = mapOf(
+    private fun rejected(reason: String, keypoints: Int, ratioMatches: Int, mutualMatches: Int, sourceFrame: String?, targetFrame: String?) = mapOf(
         "source_frame" to (sourceFrame ?: ""),
         "target_frame" to (targetFrame ?: ""),
         "status" to "registration_rejected",

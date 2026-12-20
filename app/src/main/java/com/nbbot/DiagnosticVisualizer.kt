@@ -108,6 +108,7 @@ object DiagnosticVisualizer {
                 .put("roi_normalized", JSONArray(analysis["roi_normalized"] as? Collection<*> ?: emptyList<Any>()))
                 .put("analysis_status", analysis["status"]?.toString() ?: "unknown")
                 .put("semantic_result", analysis["semantic_result"]?.toString() ?: "UNVERIFIED")
+                .put("pairwise_registration", JSONObject(analysis["registration"] as? Map<*, *> ?: emptyMap<String, Any>()))
                 .put("red_components", JSONArray(analysis["red_components"] as? Collection<*> ?: emptyList<Any>()))
                 .put("cyan_components", JSONArray(analysis["cyan_components"] as? Collection<*> ?: emptyList<Any>()))
                 .put("yellow_components", JSONArray(analysis["yellow_components"] as? Collection<*> ?: emptyList<Any>()))

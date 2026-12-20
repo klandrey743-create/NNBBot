@@ -165,7 +165,7 @@ object DiagnosticExporter {
         val frameArray = JSONArray()
         frameRecords.forEach { record ->
             val json = JSONObject()
-            record.forEach { (key, value) -> json.put(key, value) }
+            record.forEach { (key, value) -> json.put(key, if (value is List<*>) JSONArray(value) else value) }
             frameArray.put(json)
         }
         val output = JSONObject()

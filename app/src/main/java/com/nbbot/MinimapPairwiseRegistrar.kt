@@ -93,6 +93,7 @@ object MinimapPairwiseRegistrar {
             }
 
             val pairs = ArrayList<MatOfDMatch>()
+            val reversePairs = ArrayList<MatOfDMatch>()
             val fromPoints = ArrayList<org.opencv.core.Point>()
             val toPoints = ArrayList<org.opencv.core.Point>()
             val correspondenceRecords = ArrayList<MutableList<Double>>()
@@ -102,14 +103,29 @@ object MinimapPairwiseRegistrar {
             val transform = Mat()
             try {
                 matcher.knnMatch(oldDescriptors, descriptors, pairs, 2)
-                var goodMatches = 0
+                matcher.knnMatch(descriptors, oldDescriptors, reversePairs, 2)
+                val reverseBestByCurrent = HashMap<Int, Int>()
+                reversePairs.forEach { pair ->
+                    val candidates = pair.toArray()
+                    if (candidates.size >= 2 &&
+                        candidates[0].distance < LOWE_RATIO * candidates[1].distance
+                    ) {
+                        reverseBestByCurrent[candidates[0].queryIdx] = candidates[0].trainIdx
+                    }
+                }
+                var ratioTestMatches = 0
+                var mutualMatches = 0
                 pairs.forEach { pair ->
                     val candidates = pair.toArray()
                     if (candidates.size >= 2 &&
                         candidates[0].distance < LOWE_RATIO * candidates[1].distance
                     ) {
+                        ratioTestMatches++
                         val match = candidates[0]
-                        if (match.queryIdx in oldPoints.indices && match.trainIdx in currentPoints.indices) {
+                        if (match.queryIdx in oldPoints.indices &&
+                            match.trainIdx in currentPoints.indices &&
+                            isMutualBestMatch(match.queryIdx, match.trainIdx, reverseBestByCurrent)
+                        ) {
                             fromPoints.add(oldPoints[match.queryIdx].pt)
                             toPoints.add(currentPoints[match.trainIdx].pt)
                             correspondenceRecords.add(mutableListOf(
@@ -120,14 +136,15 @@ object MinimapPairwiseRegistrar {
                                 0.0,
                                 match.distance.toDouble()
                             ))
-                            goodMatches++
+                            mutualMatches++
                         }
                     }
                 }
+                val goodMatches = mutualMatches
 
                 if (goodMatches < 3) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
-                    return@synchronized rejected("TOO_FEW_RATIO_TEST_MATCHES", currentPoints.size, goodMatches, sourceFrameName, currentFrameName)
+                    return@synchronized rejected("TOO_FEW_MUTUAL_MATCHES", currentPoints.size, ratioTestMatches, goodMatches, sourceFrameName, currentFrameName)
                 }
 
                 from.fromList(fromPoints)
@@ -142,7 +159,7 @@ object MinimapPairwiseRegistrar {
                 estimated.release()
                 if (transform.empty() || transform.rows() != 2 || transform.cols() != 3) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
-                    return@synchronized rejected("RANSAC_TRANSFORM_UNAVAILABLE", currentPoints.size, goodMatches, sourceFrameName, currentFrameName)
+                    return@synchronized rejected("RANSAC_TRANSFORM_UNAVAILABLE", currentPoints.size, ratioTestMatches, goodMatches, sourceFrameName, currentFrameName)
                 }
 
                 val a = transform.get(0, 0)?.firstOrNull()
@@ -151,7 +168,7 @@ object MinimapPairwiseRegistrar {
                 val ty = transform.get(1, 2)?.firstOrNull()
                 if (a == null || b == null || tx == null || ty == null) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
-                    return@synchronized rejected("INVALID_TRANSFORM_MATRIX", currentPoints.size, goodMatches, sourceFrameName, currentFrameName)
+                    return@synchronized rejected("INVALID_TRANSFORM_MATRIX", currentPoints.size, ratioTestMatches, goodMatches, sourceFrameName, currentFrameName)
                 }
                 val scale = sqrt(a * a + b * b)
                 val rotation = Math.toDegrees(atan2(b, a))
@@ -208,14 +225,15 @@ object MinimapPairwiseRegistrar {
                 val result = mapOf(
                     "status" to if (decision.acceptedForDiagnostics) "registration_candidate" else "registration_rejected",
                     "reason" to decision.reason,
-                    "estimator" to "ORB_BF_HAMMING_RATIO_RANSAC_PARTIAL_AFFINE",
+                    "estimator" to "ORB_BF_HAMMING_MUTUAL_RATIO_RANSAC_PARTIAL_AFFINE",
                     "reference_frame_relation" to "IMMEDIATELY_PREVIOUS_CONFIRMED_MINIMAP_FRAME",
                     "source_frame" to (sourceFrameName ?: ""),
                     "target_frame" to (currentFrameName ?: ""),
                     "transform_direction" to "PREVIOUS_VIEWPORT_TO_CURRENT_VIEWPORT",
                     "previous_keypoints" to oldPoints.size,
                     "current_keypoints" to currentPoints.size,
-                    "ratio_test_matches" to goodMatches,
+                    "ratio_test_matches" to ratioTestMatches,
+                    "mutual_matches" to mutualMatches,
                     "inlier_count" to inlierCount,
                     "inlier_ratio" to ratio,
                     "inlier_grid_cell_count" to inlierGridCells.size,
@@ -244,6 +262,7 @@ object MinimapPairwiseRegistrar {
                 return@synchronized result
             } finally {
                 pairs.forEach { it.release() }
+                reversePairs.forEach { it.release() }
                 from.release()
                 to.release()
                 inlierMask.release()
@@ -262,6 +281,12 @@ object MinimapPairwiseRegistrar {
             emptyMask.release()
         }
     }
+
+    internal fun isMutualBestMatch(
+        sourceIndex: Int,
+        targetIndex: Int,
+        reverseBestByTarget: Map<Int, Int>
+    ): Boolean = reverseBestByTarget[targetIndex] == sourceIndex
 
     private fun replacePrevious(
         keypoints: Array<org.opencv.core.KeyPoint>,
@@ -283,13 +308,14 @@ object MinimapPairwiseRegistrar {
         previousFrameName = frameName
     }
 
-    private fun rejected(reason: String, keypoints: Int, matches: Int, sourceFrame: String?, targetFrame: String?) = mapOf(
+    private fun rejected(reason: String, keypoints: Int, ratioMatches: Int, mutualMatches: Int, sourceFrame: String?, targetFrame: String?) = mapOf(
         "source_frame" to (sourceFrame ?: ""),
         "target_frame" to (targetFrame ?: ""),
         "status" to "registration_rejected",
         "reason" to reason,
         "current_keypoints" to keypoints,
-        "ratio_test_matches" to matches,
+        "ratio_test_matches" to ratioMatches,
+        "mutual_matches" to mutualMatches,
         "world_map_merge_allowed" to false
     )
 

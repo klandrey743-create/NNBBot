@@ -33,6 +33,7 @@ object DiagnosticExporter {
                 ?: return null
             createAnalysisOverview(session)
             createAdditionalOverviews(session)
+            val registrationAudit = createRegistrationAudit(session)
             val sourceFiles = session.walkTopDown().filter { it.isFile && it.name !in setOf("manifest.json", "report.json") }.toList()
             val manifest = JSONArray()
             sourceFiles.forEach { file ->
@@ -94,6 +95,8 @@ object DiagnosticExporter {
                 .put("bot_map_state_image", mapStateFields["bot_map_state_image"])
                 .put("map_registration_status", mapStateFields["map_registration_status"])
                 .put("map_registration_note", mapStateFields["map_registration_note"])
+                .put("pairwise_registration_audit", registrationAudit)
+                .put("pairwise_registration_audit_file", "registration_audit.json")
                 .put("visible_mask_semantics", "BRIGHTNESS_HEURISTIC_UNVERIFIED")
                 .put("minimap_roi_reference", JSONObject()
                     .put("screen_width_px", 1220).put("screen_height_px", 2712)
@@ -111,6 +114,53 @@ object DiagnosticExporter {
         }
     }
 
+
+    /**
+     * Builds a session-level audit from the per-frame JSON records. These pairwise
+     * transforms are not a global map registration and must never enable map fusion.
+     */
+    internal fun createRegistrationAudit(session: File): JSONObject {
+        val detailsDirectory = File(session, "frames/bot_map")
+        val frameRecords = detailsDirectory.listFiles()
+            ?.filter { it.isFile && it.extension.equals("json", ignoreCase = true) }
+            ?.sortedBy { frameNumber(it.name) }
+            ?.mapNotNull { file ->
+                try {
+                    val details = JSONObject(file.readText())
+                    val registration = details.optJSONObject("pairwise_registration") ?: return@mapNotNull null
+                    val record = linkedMapOf<String, Any?>("source_frame" to details.optString("source_frame", file.name))
+                    val fields = listOf(
+                        "status", "reason", "accepted_for_diagnostics", "inlier_count",
+                        "inlier_ratio", "median_reprojection_error_px", "scale",
+                        "rotation_degrees", "translation_x_px", "translation_y_px",
+                        "inlier_grid_cell_count", "inlier_grid_column_count", "inlier_grid_row_count"
+                    )
+                    fields.forEach { key ->
+                        if (registration.has(key) && !registration.isNull(key)) {
+                            record[key] = registration.get(key)
+                        }
+                    }
+                    record
+                } catch (_: Throwable) {
+                    null
+                }
+            } ?: emptyList()
+
+        val summary = MinimapRegistrationSessionAudit.summarize(frameRecords)
+        val frameArray = JSONArray()
+        frameRecords.forEach { record ->
+            val json = JSONObject()
+            record.forEach { (key, value) -> json.put(key, value) }
+            frameArray.put(json)
+        }
+        val output = JSONObject()
+            .put("summary", JSONObject(summary))
+            .put("frames", frameArray)
+            .put("world_map_merge_allowed", false)
+            .put("world_map_ready", false)
+        File(session, "registration_audit.json").writeText(output.toString(2))
+        return output
+    }
 
     private fun createAnalysisOverview(session: File) {
         val frames = File(session, "frames/original").listFiles()

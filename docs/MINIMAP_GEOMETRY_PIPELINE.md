@@ -52,6 +52,8 @@ The estimator is diagnostic-only. It does not warp images, update ExplorationMap
 
 DiagnosticExporter now writes registration_audit.json for each exported session. It lists per-frame status/reason and transform metrics, and aggregates status/reason counts plus min/median/max metrics for accepted diagnostic candidates. The report deliberately keeps pairwise registration separate from global map registration: world_map_ready=false and world_map_merge_allowed=false. The audit makes it possible to assess an entire session instead of cherry-picking successful frame pairs, but it is not a substitute for labeled ground truth.
 
+Each confirmed frame now carries its source filename into the pairwise registrar. The registrar records the exact previous/target frame names and a deterministic sample of up to 200 Lowe-ratio matches, including the RANSAC inlier flag and descriptor distance. DiagnosticVisualizer writes `frames/bot_map/pairwise_audit_<target-frame>.jpg`: source and target minimap crops side by side, green lines for RANSAC inliers and red lines for ratio-test matches rejected as RANSAC outliers. Coordinates are relative to the inner content viewport and are offset into the saved crops only for drawing. The artifact is diagnostic evidence, not a corrected/warped image. Older sessions without pairwise correspondence records cannot be retroactively rendered and require a new capture.
+
 ## Next engineering milestones
 
 1. Validate the candidate mask visually on the existing recording and independent sessions; quantify overfill, underfill and frame-to-frame mask variation before tuning HSV/density thresholds.

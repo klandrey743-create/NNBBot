@@ -3,6 +3,7 @@ package com.nbbot
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DiagnosticExporterTest {

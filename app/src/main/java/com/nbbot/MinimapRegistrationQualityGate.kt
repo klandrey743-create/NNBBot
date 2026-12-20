@@ -39,6 +39,9 @@ object MinimapRegistrationQualityGate {
     const val MIN_INLIER_GRID_CELLS = 4
     const val MIN_INLIER_GRID_COLUMNS = 2
     const val MIN_INLIER_GRID_ROWS = 2
+    private const val MAX_INLIER_GRID_CELLS = 16
+    private const val MAX_INLIER_GRID_COLUMNS = 4
+    private const val MAX_INLIER_GRID_ROWS = 4
 
     fun evaluate(evidence: MinimapRegistrationEvidence): MinimapRegistrationDecision {
         if (evidence.viewportWidth <= 0 || evidence.viewportHeight <= 0) {
@@ -61,9 +64,10 @@ object MinimapRegistrationQualityGate {
         if (evidence.scale <= 0.0) return reject("INVALID_SCALE")
 
         if (evidence.inlierCount < MIN_INLIERS) return reject("TOO_FEW_INLIERS")
-        if (evidence.inlierGridCellCount < 0 || evidence.inlierGridColumnCount < 0 || evidence.inlierGridRowCount < 0) {
-            return reject("INVALID_INLIER_SPATIAL_COVERAGE")
-        }
+        if (evidence.inlierGridCellCount !in 0..MAX_INLIER_GRID_CELLS ||
+            evidence.inlierGridColumnCount !in 0..MAX_INLIER_GRID_COLUMNS ||
+            evidence.inlierGridRowCount !in 0..MAX_INLIER_GRID_ROWS
+        ) return reject("INVALID_INLIER_SPATIAL_COVERAGE")
         if (evidence.inlierGridCellCount < MIN_INLIER_GRID_CELLS ||
             evidence.inlierGridColumnCount < MIN_INLIER_GRID_COLUMNS ||
             evidence.inlierGridRowCount < MIN_INLIER_GRID_ROWS

@@ -24,8 +24,8 @@ object MinimapPairwiseRegistrar {
     private const val RANSAC_REFINE_ITERATIONS = 10L
 
     private val lock = Any()
-    private val orb = ORB.create(MAX_FEATURES)
-    private val matcher = BFMatcher.create(Core.NORM_HAMMING, false)
+    private val orb by lazy { ORB.create(MAX_FEATURES) }
+    private val matcher by lazy { BFMatcher.create(Core.NORM_HAMMING, false) }
     private var previousKeypoints: Array<org.opencv.core.KeyPoint>? = null
     private var previousDescriptors: Mat? = null
     private var previousWidth = 0

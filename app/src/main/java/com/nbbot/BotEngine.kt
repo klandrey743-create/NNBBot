@@ -25,14 +25,16 @@ class BotEngine {
         val confirmedMinimap = presence == MinimapPresence.PRESENT.name &&
             confidence >= MinimapPresenceClassifier.MIN_ACCEPT_CONFIDENCE &&
             analysis["status"] == "features_extracted"
+        val observationsBefore = explorationMap.observationCount
         val candidateCells = if (confirmedMinimap) explorationMap.observe(analysis) else 0
+        val mapUpdated = explorationMap.observationCount > observationsBefore
         snapshot = BotSnapshot(
             screen = if (confirmedMinimap) ScreenState.MINIMAP_OPEN else ScreenState.UNKNOWN,
             mode = RunMode.OBSERVE,
             confidence = if (confirmedMinimap) confidence else 0.0,
             lastEvent = when {
-                confirmedMinimap && candidateCells > 0 -> "minimap_current_frame_updated"
-                confirmedMinimap -> "minimap_confirmed_with_empty_candidate_mask"
+                confirmedMinimap && mapUpdated -> "minimap_current_frame_updated"
+                confirmedMinimap -> "minimap_geometry_rejected"
                 presence == MinimapPresence.ABSENT.name -> "minimap_not_present"
                 else -> "minimap_presence_unverified"
             },

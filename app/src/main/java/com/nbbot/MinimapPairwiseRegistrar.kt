@@ -145,6 +145,7 @@ object MinimapPairwiseRegistrar {
                 val rotation = Math.toDegrees(atan2(b, a))
 
                 val residuals = ArrayList<Double>()
+                val inlierCorrespondences = ArrayList<List<Double>>()
                 var inlierCount = 0
                 for (index in fromPoints.indices) {
                     val isInlier = inlierMask.get(index, 0)?.firstOrNull()?.toInt() == 1
@@ -155,6 +156,9 @@ object MinimapPairwiseRegistrar {
                     val projectedX = a * point.x - b * point.y + tx
                     val projectedY = b * point.x + a * point.y + ty
                     residuals.add(kotlin.math.hypot(projectedX - target.x, projectedY - target.y))
+                    if (inlierCorrespondences.size < 120) {
+                        inlierCorrespondences.add(listOf(point.x, point.y, target.x, target.y))
+                    }
                 }
                 val medianError = median(residuals)
                 val ratio = if (goodMatches == 0) 0.0 else inlierCount.toDouble() / goodMatches
@@ -175,12 +179,16 @@ object MinimapPairwiseRegistrar {
                     "status" to if (decision.acceptedForDiagnostics) "registration_candidate" else "registration_rejected",
                     "reason" to decision.reason,
                     "estimator" to "ORB_BF_HAMMING_RATIO_RANSAC_PARTIAL_AFFINE",
+                    "reference_frame_relation" to "IMMEDIATELY_PREVIOUS_CONFIRMED_MINIMAP_FRAME",
+                    "transform_direction" to "PREVIOUS_VIEWPORT_TO_CURRENT_VIEWPORT",
                     "previous_keypoints" to oldPoints.size,
                     "current_keypoints" to currentPoints.size,
                     "ratio_test_matches" to goodMatches,
                     "inlier_count" to inlierCount,
                     "inlier_ratio" to ratio,
                     "median_reprojection_error_px" to medianError,
+                    "inlier_correspondences_sample" to inlierCorrespondences,
+                    "inlier_correspondences_sample_limit" to 120,
                     "scale" to scale,
                     "rotation_degrees" to rotation,
                     "translation_x_px" to tx,

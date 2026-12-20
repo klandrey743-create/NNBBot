@@ -34,7 +34,7 @@ class DiagnosticExporterTest {
             val directory = File(session, "frames/bot_map")
             directory.mkdirs()
             File(directory, "frame_01_100_map.json").writeText(
-                """{"source_frame":"frames/original/frame_01_100.jpg","pairwise_registration":{"status":"registration_candidate","reason":"QUALITY_GATE_PASSED","accepted_for_diagnostics":true,"inlier_count":32,"inlier_ratio":0.8,"scale":1.0,"inlier_grid_cell_count":5}}"""
+                """{"source_frame":"frames/original/frame_01_100.jpg","pairwise_registration":{"status":"registration_candidate","reason":"QUALITY_GATE_PASSED","accepted_for_diagnostics":true,"source_frame":"frame_00_000.jpg","target_frame":"frame_01_100.jpg","pairwise_correspondences_sample":[[1,2,3,4,1,12.5]],"inlier_count":32,"inlier_ratio":0.8,"scale":1.0,"inlier_grid_cell_count":5}}"""
             )
             File(directory, "frame_02_200_map.json").writeText(
                 """{"source_frame":"frames/original/frame_02_200.jpg","pairwise_registration":{"status":"registration_rejected","reason":"TOO_FEW_INLIERS","accepted_for_diagnostics":false,"inlier_count":2}}"""
@@ -46,6 +46,8 @@ class DiagnosticExporterTest {
             assertEquals(1, summary.getInt("candidate_count"))
             assertEquals(1, summary.getInt("rejected_count"))
             assertEquals(2, audit.getJSONArray("frames").length())
+            assertEquals("frame_00_000.jpg", audit.getJSONArray("frames").getJSONObject(0).getString("source_frame"))
+            assertEquals(1, audit.getJSONArray("frames").getJSONObject(0).getJSONArray("pairwise_correspondences_sample").length())
             assertEquals(false, audit.getBoolean("world_map_merge_allowed"))
             assertTrue(File(session, "registration_audit.json").isFile)
         } finally {

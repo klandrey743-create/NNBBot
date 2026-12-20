@@ -223,8 +223,13 @@ object MinimapPairwiseRegistrar {
         height: Int
     ) {
         previousDescriptors?.release()
-        previousDescriptors = descriptors.clone()
-        previousKeypoints = keypoints
+        if (descriptors.empty() || keypoints.isEmpty()) {
+            previousDescriptors = null
+            previousKeypoints = null
+        } else {
+            previousDescriptors = descriptors.clone()
+            previousKeypoints = keypoints
+        }
         previousWidth = width
         previousHeight = height
     }

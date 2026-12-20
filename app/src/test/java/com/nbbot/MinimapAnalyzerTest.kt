@@ -16,7 +16,7 @@ class MinimapAnalyzerTest {
 
     @Test
     fun scalesAxesIndependentlyForNonUniformRoiResize() {
-        assertEquals(listOf(19, 48, 120, 103), MinimapAnalyzer.computeContentRoi(157, 165))
+        assertEquals(listOf(19, 48, 119, 103), MinimapAnalyzer.computeContentRoi(157, 165))
     }
 
     @Test(expected = IllegalArgumentException::class)

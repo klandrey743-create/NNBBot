@@ -51,7 +51,15 @@ class DiagnosticExporterTest {
             val firstFrame = audit.getJSONArray("frames").getJSONObject(0)
             assertEquals("frame_00_000.jpg", firstFrame.getString("source_frame"))
             assertEquals(1, firstFrame.getJSONArray("pairwise_correspondences_sample").length())
-            assertEquals(2, firstFrame.getJSONArray("transform_2x3").length())
+            val exportedTransform = firstFrame.getJSONArray("transform_2x3")
+            assertEquals(2, exportedTransform.length())
+            assertEquals(3, exportedTransform.getJSONArray(0).length())
+            val persistedAudit = org.json.JSONObject(File(session, "registration_audit.json").readText())
+            assertEquals(
+                3,
+                persistedAudit.getJSONArray("frames").getJSONObject(0)
+                    .getJSONArray("transform_2x3").getJSONArray(1).length()
+            )
             val chain = summary.getJSONObject("transform_chain_audit")
             assertEquals(1, chain.getInt("segment_count"))
             assertEquals(2, chain.getJSONArray("segments").getJSONObject(0).getInt("edge_count"))

@@ -101,9 +101,9 @@ object DiagnosticVisualizer {
                 .put("yellow_components", JSONArray(analysis["yellow_components"] as? Collection<*> ?: emptyList<Any>()))
                 .put("geometry", JSONObject(geometry))
                 .put("spatial_frequency_summary", JSONObject(mapSnapshot))
-                .put("map_kind", "PERSISTENT_FIXED_VIEWPORT_GEOMETRY_CANDIDATE")
+                .put("map_kind", "CURRENT_FRAME_GEOMETRY_CANDIDATE")
                 .put("world_map_ready", false)
-                .put("world_map_registration", "FIXED_VIEWPORT_ONLY_AUTO_ZOOM_NOT_REGISTERED")
+                .put("world_map_registration", "SINGLE_FRAME_ONLY_PAN_ZOOM_NOT_REGISTERED")
             detailsFile.writeText(details.toString(2))
 
             mapOf(
@@ -114,7 +114,7 @@ object DiagnosticVisualizer {
                 "bot_map_state_image" to "frames/bot_map/${mapStateFile.name}",
                 "details_json" to "frames/bot_map/${detailsFile.name}",
                 "roi_px" to listOf(x, y, width, height),
-                "map_kind" to "PERSISTENT_FIXED_VIEWPORT_SEMANTIC_CANDIDATE"
+                "map_kind" to "CURRENT_FRAME_SEMANTIC_CANDIDATE"
             )
         } catch (t: Throwable) {
             mapOf(
@@ -146,7 +146,7 @@ object DiagnosticVisualizer {
             textSize = 11f
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         }
-        canvas.drawText("PERSISTENT MINIMAP CANDIDATE", 7f, 20f, text)
+        canvas.drawText("CURRENT FRAME CANDIDATE", 7f, 20f, text)
 
         val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -184,7 +184,7 @@ object DiagnosticVisualizer {
         }
         text.textSize = 8f
         text.color = Color.LTGRAY
-        canvas.drawText("FIXED VIEWPORT ONLY - NOT REGISTERED", 7f, bitmap.height - 5f, text)
+        canvas.drawText("LATEST FRAME ONLY - NOT REGISTERED", 7f, bitmap.height - 5f, text)
         return bitmap
     }
 

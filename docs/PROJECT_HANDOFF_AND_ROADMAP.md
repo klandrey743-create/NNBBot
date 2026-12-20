@@ -245,3 +245,18 @@ CI run #180 прошёл успешно: unit tests, lint и development APK bui
 4. Оценить false accept и false reject; откалибровать spatial coverage, RANSAC residual и диапазоны масштаба на независимых парах.
 5. Добавить визуализацию предыдущего и текущего viewport с transform и inlier correspondences, не изменяя игровое изображение.
 6. Только после подтверждения pairwise transforms рассматривать построение графа связей между кадрами. Глобальное накопление карты, локализация игрока и управление остаются выключенными.
+## 18. Session-level registration audit (20.12.2026)
+
+- PR #12 is merged to main. Its CI run for the final PR head passed; spatial inlier coverage is measured on a 4×4 grid and weakly distributed matches are rejected.
+- PR #13 adds MinimapRegistrationSessionAudit and DiagnosticExporter output `registration_audit.json`. The file contains per-frame registration records plus aggregate status/reason counts and min/median/max metrics for accepted diagnostic candidates.
+- The audit does not reinterpret pairwise transforms as world coordinates. `world_map_ready=false` and `world_map_merge_allowed=false` remain explicit.
+- The export report still describes `map_state.png` as the latest confirmed single-frame candidate. This is intentionally distinct from the new pairwise audit.
+- The next validation must use labeled pairs and fresh real-device diagnostics. CI cannot establish ORB runtime cost, visual correctness, or actual transform reliability.
+
+### Immediate next block
+
+1. Run unit tests and lint for PR #13; fix any failures before merge.
+2. On success, merge and verify the main workflow.
+3. Extend the session audit only if needed after inspecting real session schema and runtime; avoid inventing synthetic confidence scores.
+4. Prepare an offline frame-pair audit workflow that displays ORB inliers and estimated transform against the exact original frames.
+5. Keep the bot OBSERVE-only until map registration is validated across zoom, pan, overlays and level transitions.

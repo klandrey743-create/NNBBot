@@ -1,0 +1,85 @@
+package com.nbbot
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MinimapRegistrationQualityGateTest {
+    private fun evidence(
+        inliers: Int = 80,
+        ratio: Double = 0.65,
+        error: Double = 1.4,
+        scale: Double = 1.0,
+        rotation: Double = 0.5,
+        dx: Double = 12.0,
+        dy: Double = -8.0,
+        sameMode: Boolean = true,
+        width: Int = 259,
+        height: Int = 258
+    ) = MinimapRegistrationEvidence(
+        viewportWidth = width,
+        viewportHeight = height,
+        inlierCount = inliers,
+        inlierRatio = ratio,
+        medianReprojectionErrorPx = error,
+        scale = scale,
+        rotationDegrees = rotation,
+        translationXpx = dx,
+        translationYpx = dy,
+        sameDisplayMode = sameMode
+    )
+
+    @Test fun acceptsStrongPairwiseEvidenceForDiagnosticsOnly() {
+        val result = MinimapRegistrationQualityGate.evaluate(evidence())
+        assertTrue(result.acceptedForDiagnostics)
+        assertFalse(result.worldMapMergeAllowed)
+    }
+
+    @Test fun rejectsDisplayModeTransitions() {
+        assertEquals("DISPLAY_MODE_CHANGED",
+            MinimapRegistrationQualityGate.evaluate(evidence(sameMode = false)).reason)
+    }
+
+    @Test fun rejectsTooFewInliersEvenWhenRatioIsHigh() {
+        assertEquals("TOO_FEW_INLIERS",
+            MinimapRegistrationQualityGate.evaluate(evidence(inliers = 24)).reason)
+    }
+
+    @Test fun rejectsWeakInlierRatio() {
+        assertEquals("LOW_INLIER_RATIO",
+            MinimapRegistrationQualityGate.evaluate(evidence(ratio = 0.29)).reason)
+    }
+
+    @Test fun rejectsLargeReprojectionError() {
+        assertEquals("HIGH_REPROJECTION_ERROR",
+            MinimapRegistrationQualityGate.evaluate(evidence(error = 3.51)).reason)
+    }
+
+    @Test fun allowsMeaningfulZoomButRejectsExtremeScale() {
+        assertTrue(MinimapRegistrationQualityGate.evaluate(evidence(scale = 0.70)).acceptedForDiagnostics)
+        assertEquals("SCALE_OUT_OF_RANGE",
+            MinimapRegistrationQualityGate.evaluate(evidence(scale = 1.68)).reason)
+    }
+
+    @Test fun rejectsUnexpectedRotation() {
+        assertEquals("ROTATION_OUT_OF_RANGE",
+            MinimapRegistrationQualityGate.evaluate(evidence(rotation = 8.01)).reason)
+    }
+
+    @Test fun boundsTranslationRelativeToViewportSize() {
+        assertTrue(MinimapRegistrationQualityGate.evaluate(evidence(dx = 100.0)).acceptedForDiagnostics)
+        assertEquals("TRANSLATION_OUT_OF_RANGE",
+            MinimapRegistrationQualityGate.evaluate(evidence(dx = 104.0)).reason)
+    }
+
+    @Test fun rejectsNonFiniteMetrics() {
+        assertEquals("NON_FINITE_METRIC",
+            MinimapRegistrationQualityGate.evaluate(evidence(ratio = Double.NaN)).reason)
+    }
+
+    @Test fun rejectsInvalidViewportDimensions() {
+        assertEquals("INVALID_VIEWPORT_DIMENSIONS",
+            MinimapRegistrationQualityGate.evaluate(evidence(width = 0)).reason)
+    }
+}

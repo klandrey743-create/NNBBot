@@ -9,6 +9,7 @@ import org.opencv.core.Mat
 import org.opencv.core.Rect
 import org.opencv.core.Scalar
 import org.opencv.imgproc.Imgproc
+import kotlin.math.roundToInt
 
 /** Extracts minimap candidates only after the minimap frame structure is confirmed. */
 object MinimapAnalyzer {
@@ -129,10 +130,10 @@ object MinimapAnalyzer {
 
     internal fun computeContentRoi(width: Int, height: Int): List<Int> {
         require(width > 0 && height > 0) { "ROI dimensions must be positive" }
-        val left = (CONTENT_LEFT_REFERENCE * width / REFERENCE_ROI_WIDTH).toInt()
-        val top = (CONTENT_TOP_REFERENCE * height / REFERENCE_ROI_HEIGHT).toInt()
-        val right = (CONTENT_RIGHT_REFERENCE * width / REFERENCE_ROI_WIDTH).toInt()
-        val bottom = (CONTENT_BOTTOM_REFERENCE * height / REFERENCE_ROI_HEIGHT).toInt()
+        val left = (CONTENT_LEFT_REFERENCE * width / REFERENCE_ROI_WIDTH).roundToInt()
+        val top = (CONTENT_TOP_REFERENCE * height / REFERENCE_ROI_HEIGHT).roundToInt()
+        val right = (CONTENT_RIGHT_REFERENCE * width / REFERENCE_ROI_WIDTH).roundToInt()
+        val bottom = (CONTENT_BOTTOM_REFERENCE * height / REFERENCE_ROI_HEIGHT).roundToInt()
         val contentWidth = (width - left - right).coerceAtLeast(1)
         val contentHeight = (height - top - bottom).coerceAtLeast(1)
         return listOf(left, top, contentWidth, contentHeight)

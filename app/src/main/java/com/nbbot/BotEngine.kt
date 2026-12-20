@@ -25,18 +25,18 @@ class BotEngine {
         val confirmedMinimap = presence == MinimapPresence.PRESENT.name &&
             confidence >= MinimapPresenceClassifier.MIN_ACCEPT_CONFIDENCE &&
             analysis["status"] == "features_extracted"
-        val newCells = if (confirmedMinimap) explorationMap.observe(analysis) else 0
+        val candidateCells = if (confirmedMinimap) explorationMap.observe(analysis) else 0
         snapshot = BotSnapshot(
             screen = if (confirmedMinimap) ScreenState.MINIMAP_OPEN else ScreenState.UNKNOWN,
             mode = RunMode.OBSERVE,
             confidence = if (confirmedMinimap) confidence else 0.0,
             lastEvent = when {
-                confirmedMinimap && newCells > 0 -> "minimap_geometry_updated"
-                confirmedMinimap -> "minimap_confirmed_without_new_geometry"
+                confirmedMinimap && candidateCells > 0 -> "minimap_current_frame_updated"
+                confirmedMinimap -> "minimap_confirmed_with_empty_candidate_mask"
                 presence == MinimapPresence.ABSENT.name -> "minimap_not_present"
                 else -> "minimap_presence_unverified"
             },
-            candidateFeatureCount = newCells,
+            candidateFeatureCount = candidateCells,
             mapObservations = explorationMap.observationCount
         )
         DiagnosticStore.event("engine_observation", mapOf(
@@ -46,7 +46,7 @@ class BotEngine {
             "analysis_status" to (analysis["status"] ?: "missing"),
             "map_presence" to (presence ?: MinimapPresence.UNKNOWN.name),
             "map_presence_confidence" to confidence,
-            "new_geometry_cells" to newCells,
+            "current_frame_candidate_cells" to candidateCells,
             "map_observations" to snapshot.mapObservations,
             "map_summary" to explorationMap.summary()
         ))

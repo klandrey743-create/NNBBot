@@ -53,4 +53,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.opencv:opencv:4.14.0")
     testImplementation("junit:junit:4.13.2")
+    // Local JVM tests need a real org.json implementation; android.jar exposes mock stubs.
+    testImplementation("org.json:json:20240303")
 }

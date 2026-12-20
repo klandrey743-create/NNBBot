@@ -48,6 +48,7 @@ object DiagnosticVisualizer {
             val overlayFile = File(botMapDir, "$stem.jpg")
             val detailsFile = File(botMapDir, "$stem.json")
             val mapStateFile = File(botMapDir, "map_state.png")
+            val frameMapStateFile = File(botMapDir, "${stem}_map.png")
 
             val crop = Bitmap.createBitmap(screen, x, y, width, height)
             try {
@@ -80,6 +81,11 @@ object DiagnosticVisualizer {
                         throw IllegalStateException("bot_map_state_compress_failed")
                     }
                 }
+                FileOutputStream(frameMapStateFile).use {
+                    if (!mapBitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) {
+                        throw IllegalStateException("bot_map_frame_state_compress_failed")
+                    }
+                }
             } finally {
                 mapBitmap.recycle()
             }
@@ -91,6 +97,7 @@ object DiagnosticVisualizer {
                 .put("minimap_crop", "frames/minimap/${cropFile.name}")
                 .put("bot_map_visualization", "frames/bot_map/${overlayFile.name}")
                 .put("bot_map_state_image", "frames/bot_map/${mapStateFile.name}")
+                .put("bot_map_frame_state_image", "frames/bot_map/${frameMapStateFile.name}")
                 .put("source_resolution_px", JSONArray().put(screen.width).put(screen.height))
                 .put("roi_px", JSONArray().put(x).put(y).put(width).put(height))
                 .put("roi_normalized", JSONArray(analysis["roi_normalized"] as? Collection<*> ?: emptyList<Any>()))
@@ -112,6 +119,7 @@ object DiagnosticVisualizer {
                 "minimap_crop" to "frames/minimap/${cropFile.name}",
                 "bot_map_visualization" to "frames/bot_map/${overlayFile.name}",
                 "bot_map_state_image" to "frames/bot_map/${mapStateFile.name}",
+                "bot_map_frame_state_image" to "frames/bot_map/${frameMapStateFile.name}",
                 "details_json" to "frames/bot_map/${detailsFile.name}",
                 "roi_px" to listOf(x, y, width, height),
                 "map_kind" to "CURRENT_FRAME_SEMANTIC_CANDIDATE"

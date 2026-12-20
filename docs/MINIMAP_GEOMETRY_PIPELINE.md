@@ -46,6 +46,8 @@ The reference frame advances after every confirmed frame, even when a pair is re
 
 A preliminary offline run over the 18.12 recording sampled at about 1.8-second intervals found long stable sequences whose pairwise estimates stayed close to scale 1, near-zero rotation/translation and low residual. Other frame pairs produced coherent scale/translation changes, while UI transitions often produced too few inliers or implausible transforms. This supports trying pairwise registration, but does not validate a global map or the current thresholds. The recording is a single session and the display-mode label currently means only that both adjacent frames passed the minimap-presence gate; it is not a semantic classifier for every game overlay.
 
+The quality gate also rejects transforms whose inliers are concentrated in too few cells of a 4×4 grid (at least four occupied cells spanning at least two rows and two columns are required). This reduces the chance that a small UI detail or local texture patch dominates an otherwise numerically plausible fit. The threshold is a conservative heuristic and must be calibrated against labeled device frames.
+
 The estimator is diagnostic-only. It does not warp images, update ExplorationMap, fuse observations, localize the player or authorize navigation. Even an accepted pair remains a candidate requiring independent validation. The next implementation must compare these outputs against labeled frame pairs and fresh device diagnostics before any transform can be trusted.
 
 ## Next engineering milestones

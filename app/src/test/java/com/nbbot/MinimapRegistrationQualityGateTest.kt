@@ -16,7 +16,10 @@ class MinimapRegistrationQualityGateTest {
         dy: Double = -8.0,
         sameMode: Boolean = true,
         width: Int = 259,
-        height: Int = 258
+        height: Int = 258,
+        gridCells: Int = 8,
+        gridColumns: Int = 3,
+        gridRows: Int = 3
     ) = MinimapRegistrationEvidence(
         viewportWidth = width,
         viewportHeight = height,
@@ -27,7 +30,10 @@ class MinimapRegistrationQualityGateTest {
         rotationDegrees = rotation,
         translationXpx = dx,
         translationYpx = dy,
-        sameDisplayMode = sameMode
+        sameDisplayMode = sameMode,
+        inlierGridCellCount = gridCells,
+        inlierGridColumnCount = gridColumns,
+        inlierGridRowCount = gridRows
     )
 
     @Test fun acceptsStrongPairwiseEvidenceForDiagnosticsOnly() {
@@ -44,6 +50,20 @@ class MinimapRegistrationQualityGateTest {
     @Test fun rejectsTooFewInliersEvenWhenRatioIsHigh() {
         assertEquals("TOO_FEW_INLIERS",
             MinimapRegistrationQualityGate.evaluate(evidence(inliers = 24)).reason)
+    }
+
+    @Test fun rejectsSpatiallyConcentratedInliers() {
+        assertEquals("INLIERS_SPATIALLY_CONCENTRATED",
+            MinimapRegistrationQualityGate.evaluate(evidence(gridCells = 3)).reason)
+        assertEquals("INLIERS_SPATIALLY_CONCENTRATED",
+            MinimapRegistrationQualityGate.evaluate(evidence(gridColumns = 1)).reason)
+        assertEquals("INLIERS_SPATIALLY_CONCENTRATED",
+            MinimapRegistrationQualityGate.evaluate(evidence(gridRows = 1)).reason)
+    }
+
+    @Test fun rejectsNegativeSpatialCoverageMetrics() {
+        assertEquals("INVALID_INLIER_SPATIAL_COVERAGE",
+            MinimapRegistrationQualityGate.evaluate(evidence(gridCells = -1)).reason)
     }
 
     @Test fun rejectsWeakInlierRatio() {

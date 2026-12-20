@@ -8,7 +8,6 @@ import org.opencv.core.MatOfKeyPoint
 import org.opencv.core.MatOfPoint2f
 import org.opencv.features2d.BFMatcher
 import org.opencv.features2d.ORB
-import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.sqrt
 
@@ -78,11 +77,13 @@ object MinimapPairwiseRegistrar {
                 )
             }
             if (previousWidth != gray.cols() || previousHeight != gray.rows()) {
+                val oldWidth = previousWidth
+                val oldHeight = previousHeight
                 replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
                 return@synchronized mapOf(
                     "status" to "registration_rejected",
                     "reason" to "VIEWPORT_DIMENSIONS_CHANGED",
-                    "previous_viewport" to listOf(previousWidth, previousHeight),
+                    "previous_viewport" to listOf(oldWidth, oldHeight),
                     "current_viewport" to listOf(gray.cols(), gray.rows()),
                     "world_map_merge_allowed" to false
                 )
@@ -113,6 +114,7 @@ object MinimapPairwiseRegistrar {
                 }
 
                 if (goodMatches < 3) {
+                    replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
                     return@synchronized rejected("TOO_FEW_RATIO_TEST_MATCHES", currentPoints.size, goodMatches)
                 }
 
@@ -127,13 +129,18 @@ object MinimapPairwiseRegistrar {
                 estimated.copyTo(transform)
                 estimated.release()
                 if (transform.empty() || transform.rows() != 2 || transform.cols() != 3) {
+                    replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
                     return@synchronized rejected("RANSAC_TRANSFORM_UNAVAILABLE", currentPoints.size, goodMatches)
                 }
 
-                val a = transform.get(0, 0)?.firstOrNull() ?: return@synchronized rejected("INVALID_TRANSFORM_MATRIX", currentPoints.size, goodMatches)
-                val b = transform.get(1, 0)?.firstOrNull() ?: return@synchronized rejected("INVALID_TRANSFORM_MATRIX", currentPoints.size, goodMatches)
-                val tx = transform.get(0, 2)?.firstOrNull() ?: return@synchronized rejected("INVALID_TRANSFORM_MATRIX", currentPoints.size, goodMatches)
-                val ty = transform.get(1, 2)?.firstOrNull() ?: return@synchronized rejected("INVALID_TRANSFORM_MATRIX", currentPoints.size, goodMatches)
+                val a = transform.get(0, 0)?.firstOrNull()
+                val b = transform.get(1, 0)?.firstOrNull()
+                val tx = transform.get(0, 2)?.firstOrNull()
+                val ty = transform.get(1, 2)?.firstOrNull()
+                if (a == null || b == null || tx == null || ty == null) {
+                    replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
+                    return@synchronized rejected("INVALID_TRANSFORM_MATRIX", currentPoints.size, goodMatches)
+                }
                 val scale = sqrt(a * a + b * b)
                 val rotation = Math.toDegrees(atan2(b, a))
 
@@ -183,8 +190,10 @@ object MinimapPairwiseRegistrar {
                         listOf(b, a, ty)
                     ),
                     "accepted_for_diagnostics" to decision.acceptedForDiagnostics,
+                    "same_display_mode_basis" to "CONSECUTIVE_CONFIRMED_MINIMAP_FRAMES",
                     "world_map_merge_allowed" to false
                 )
+                replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
                 return@synchronized result
             } finally {
                 pairs.forEach { it.release() }

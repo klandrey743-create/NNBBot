@@ -69,6 +69,7 @@ object MinimapPairwiseRegistrar {
 
             val oldDescriptors = previousDescriptors
             val oldPoints = previousKeypoints
+            val sourceFrameName = previousFrameName
             if (oldDescriptors == null || oldPoints == null) {
                 replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
                 return@synchronized mapOf(
@@ -126,7 +127,7 @@ object MinimapPairwiseRegistrar {
 
                 if (goodMatches < 3) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
-                    return@synchronized rejected("TOO_FEW_RATIO_TEST_MATCHES", currentPoints.size, goodMatches, previousFrameName, currentFrameName)
+                    return@synchronized rejected("TOO_FEW_RATIO_TEST_MATCHES", currentPoints.size, goodMatches, sourceFrameName, currentFrameName)
                 }
 
                 from.fromList(fromPoints)
@@ -141,7 +142,7 @@ object MinimapPairwiseRegistrar {
                 estimated.release()
                 if (transform.empty() || transform.rows() != 2 || transform.cols() != 3) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
-                    return@synchronized rejected("RANSAC_TRANSFORM_UNAVAILABLE", currentPoints.size, goodMatches, previousFrameName, currentFrameName)
+                    return@synchronized rejected("RANSAC_TRANSFORM_UNAVAILABLE", currentPoints.size, goodMatches, sourceFrameName, currentFrameName)
                 }
 
                 val a = transform.get(0, 0)?.firstOrNull()
@@ -150,7 +151,7 @@ object MinimapPairwiseRegistrar {
                 val ty = transform.get(1, 2)?.firstOrNull()
                 if (a == null || b == null || tx == null || ty == null) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
-                    return@synchronized rejected("INVALID_TRANSFORM_MATRIX", currentPoints.size, goodMatches, previousFrameName, currentFrameName)
+                    return@synchronized rejected("INVALID_TRANSFORM_MATRIX", currentPoints.size, goodMatches, sourceFrameName, currentFrameName)
                 }
                 val scale = sqrt(a * a + b * b)
                 val rotation = Math.toDegrees(atan2(b, a))
@@ -209,7 +210,7 @@ object MinimapPairwiseRegistrar {
                     "reason" to decision.reason,
                     "estimator" to "ORB_BF_HAMMING_RATIO_RANSAC_PARTIAL_AFFINE",
                     "reference_frame_relation" to "IMMEDIATELY_PREVIOUS_CONFIRMED_MINIMAP_FRAME",
-                    "source_frame" to (previousFrameName ?: ""),
+                    "source_frame" to (sourceFrameName ?: ""),
                     "target_frame" to (currentFrameName ?: ""),
                     "transform_direction" to "PREVIOUS_VIEWPORT_TO_CURRENT_VIEWPORT",
                     "previous_keypoints" to oldPoints.size,

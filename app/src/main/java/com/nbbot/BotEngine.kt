@@ -25,18 +25,20 @@ class BotEngine {
         val confirmedMinimap = presence == MinimapPresence.PRESENT.name &&
             confidence >= MinimapPresenceClassifier.MIN_ACCEPT_CONFIDENCE &&
             analysis["status"] == "features_extracted"
-        val newCells = if (confirmedMinimap) explorationMap.observe(analysis) else 0
+        val observationsBefore = explorationMap.observationCount
+        val candidateCells = if (confirmedMinimap) explorationMap.observe(analysis) else 0
+        val mapUpdated = explorationMap.observationCount > observationsBefore
         snapshot = BotSnapshot(
             screen = if (confirmedMinimap) ScreenState.MINIMAP_OPEN else ScreenState.UNKNOWN,
             mode = RunMode.OBSERVE,
             confidence = if (confirmedMinimap) confidence else 0.0,
             lastEvent = when {
-                confirmedMinimap && newCells > 0 -> "minimap_geometry_updated"
-                confirmedMinimap -> "minimap_confirmed_without_new_geometry"
+                confirmedMinimap && mapUpdated -> "minimap_current_frame_updated"
+                confirmedMinimap -> "minimap_geometry_rejected"
                 presence == MinimapPresence.ABSENT.name -> "minimap_not_present"
                 else -> "minimap_presence_unverified"
             },
-            candidateFeatureCount = newCells,
+            candidateFeatureCount = candidateCells,
             mapObservations = explorationMap.observationCount
         )
         DiagnosticStore.event("engine_observation", mapOf(
@@ -46,7 +48,7 @@ class BotEngine {
             "analysis_status" to (analysis["status"] ?: "missing"),
             "map_presence" to (presence ?: MinimapPresence.UNKNOWN.name),
             "map_presence_confidence" to confidence,
-            "new_geometry_cells" to newCells,
+            "current_frame_candidate_cells" to candidateCells,
             "map_observations" to snapshot.mapObservations,
             "map_summary" to explorationMap.summary()
         ))
@@ -61,15 +63,19 @@ class BotEngine {
 }
 
 /**
- * Persistent union of candidate floor cells in the fixed minimap viewport.
- * This is not yet a world-coordinate map: zoom/pan registration and semantic
- * walkability classification are deliberately not claimed.
+ * Latest confirmed minimap frame in viewport coordinates.
+ *
+ * Frames are deliberately replaced, never unioned. Until a reliable pan/zoom
+ * registration transform exists, cells from different frames cannot be assumed
+ * to refer to the same world location. Candidate geometry is not verified
+ * walkable/free space.
  */
 class ExplorationMap(private val gridSize: Int = MinimapGeometryExtractor.GRID_SIZE) {
-    private val hits = IntArray(gridSize * gridSize)
+    private val candidateNow = BooleanArray(gridSize * gridSize)
     private val visibleNow = BooleanArray(gridSize * gridSize)
     private var observations = 0
-    private var totalCandidateHits = 0
+    private var candidateCells = 0
+
     val observationCount: Int get() = observations
 
     @Synchronized
@@ -108,31 +114,33 @@ class ExplorationMap(private val gridSize: Int = MinimapGeometryExtractor.GRID_S
             }
         }
 
-        observations++
+        // A valid new observation atomically replaces the previous viewport mask.
+        // Invalid/unconfirmed frames above leave the last good snapshot untouched.
+        candidateNow.fill(false)
         visibleNow.fill(false)
-        var newCells = 0
+        observations++
         for (sourceY in 0 until sourceHeight) {
             for (sourceX in 0 until sourceWidth) {
                 val targetX = (sourceX * gridSize / sourceWidth).coerceIn(0, gridSize - 1)
                 val targetY = (sourceY * gridSize / sourceHeight).coerceIn(0, gridSize - 1)
                 val index = targetY * gridSize + targetX
                 if (exploredRows[sourceY][sourceX] == '1') {
-                    if (hits[index] == 0) newCells++
-                    hits[index] = (hits[index] + 1).coerceAtMost(100_000)
-                    totalCandidateHits++
+                    candidateNow[index] = true
                     if (visibleRows[sourceY][sourceX] == '1') visibleNow[index] = true
                 }
             }
         }
-        return newCells
+        candidateCells = candidateNow.count { it }
+        return candidateCells
     }
 
     @Synchronized
     fun summary(): Map<String, Any> {
-        val occupied = hits.indices.count { hits[it] > 0 }
         val rows = (0 until gridSize).map { y ->
             buildString(gridSize) {
-                for (x in 0 until gridSize) append(if (hits[y * gridSize + x] > 0) '1' else '0')
+                for (x in 0 until gridSize) {
+                    append(if (candidateNow[y * gridSize + x]) '1' else '0')
+                }
             }
         }
         val states = (0 until gridSize).map { y ->
@@ -141,24 +149,24 @@ class ExplorationMap(private val gridSize: Int = MinimapGeometryExtractor.GRID_S
                     val index = y * gridSize + x
                     append(when {
                         visibleNow[index] -> 'V'
-                        hits[index] > 0 -> 'E'
+                        candidateNow[index] -> 'E'
                         else -> 'U'
                     })
                 }
             }
         }
         return mapOf(
-            "kind" to "persistent_fixed_viewport_minimap_candidate",
+            "kind" to "current_frame_minimap_geometry_candidate",
             "coordinate_space" to "normalized_minimap_viewport",
             "world_map_ready" to false,
-            "registration_status" to "FIXED_VIEWPORT_ONLY_AUTO_ZOOM_NOT_REGISTERED",
-            "merge_policy" to "UNION_CANDIDATE_CELLS_FIXED_VIEWPORT_APPROXIMATE",
-            "semantic_result" to "BRIGHTNESS_HEURISTIC_UNVERIFIED",
+            "registration_status" to "SINGLE_FRAME_ONLY_PAN_ZOOM_NOT_REGISTERED",
+            "merge_policy" to "REPLACE_WITH_LATEST_CONFIRMED_FRAME_NO_UNREGISTERED_UNION",
+            "semantic_result" to "GEOMETRY_CANDIDATE_NOT_VERIFIED_WALKABLE",
             "grid_size" to gridSize,
             "observations" to observations,
-            "occupied_cells" to occupied,
+            "candidate_cells" to candidateCells,
+            "occupied_cells" to candidateCells,
             "visible_cells" to visibleNow.count { it },
-            "total_candidate_hits" to totalCandidateHits,
             "mask_rows" to rows,
             "state_rows" to states
         )

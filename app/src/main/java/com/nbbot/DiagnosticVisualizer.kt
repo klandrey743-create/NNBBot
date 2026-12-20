@@ -48,6 +48,7 @@ object DiagnosticVisualizer {
             val overlayFile = File(botMapDir, "$stem.jpg")
             val detailsFile = File(botMapDir, "$stem.json")
             val mapStateFile = File(botMapDir, "map_state.png")
+            val frameMapStateFile = File(botMapDir, "${stem}_map.png")
 
             val crop = Bitmap.createBitmap(screen, x, y, width, height)
             try {
@@ -80,17 +81,23 @@ object DiagnosticVisualizer {
                         throw IllegalStateException("bot_map_state_compress_failed")
                     }
                 }
+                FileOutputStream(frameMapStateFile).use {
+                    if (!mapBitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) {
+                        throw IllegalStateException("bot_map_frame_state_compress_failed")
+                    }
+                }
             } finally {
                 mapBitmap.recycle()
             }
 
             val geometry = analysis["geometry"] as? Map<*, *> ?: emptyMap<String, Any>()
             val details = JSONObject()
-                .put("schema_version", 3)
+                .put("schema_version", 4)
                 .put("source_frame", "frames/original/${sourceFrame.name}")
                 .put("minimap_crop", "frames/minimap/${cropFile.name}")
                 .put("bot_map_visualization", "frames/bot_map/${overlayFile.name}")
                 .put("bot_map_state_image", "frames/bot_map/${mapStateFile.name}")
+                .put("bot_map_frame_state_image", "frames/bot_map/${frameMapStateFile.name}")
                 .put("source_resolution_px", JSONArray().put(screen.width).put(screen.height))
                 .put("roi_px", JSONArray().put(x).put(y).put(width).put(height))
                 .put("roi_normalized", JSONArray(analysis["roi_normalized"] as? Collection<*> ?: emptyList<Any>()))
@@ -101,9 +108,9 @@ object DiagnosticVisualizer {
                 .put("yellow_components", JSONArray(analysis["yellow_components"] as? Collection<*> ?: emptyList<Any>()))
                 .put("geometry", JSONObject(geometry))
                 .put("spatial_frequency_summary", JSONObject(mapSnapshot))
-                .put("map_kind", "PERSISTENT_FIXED_VIEWPORT_GEOMETRY_CANDIDATE")
+                .put("map_kind", "CURRENT_FRAME_GEOMETRY_CANDIDATE")
                 .put("world_map_ready", false)
-                .put("world_map_registration", "FIXED_VIEWPORT_ONLY_AUTO_ZOOM_NOT_REGISTERED")
+                .put("world_map_registration", "SINGLE_FRAME_ONLY_PAN_ZOOM_NOT_REGISTERED")
             detailsFile.writeText(details.toString(2))
 
             mapOf(
@@ -112,9 +119,10 @@ object DiagnosticVisualizer {
                 "minimap_crop" to "frames/minimap/${cropFile.name}",
                 "bot_map_visualization" to "frames/bot_map/${overlayFile.name}",
                 "bot_map_state_image" to "frames/bot_map/${mapStateFile.name}",
+                "bot_map_frame_state_image" to "frames/bot_map/${frameMapStateFile.name}",
                 "details_json" to "frames/bot_map/${detailsFile.name}",
                 "roi_px" to listOf(x, y, width, height),
-                "map_kind" to "PERSISTENT_FIXED_VIEWPORT_SEMANTIC_CANDIDATE"
+                "map_kind" to "CURRENT_FRAME_SEMANTIC_CANDIDATE"
             )
         } catch (t: Throwable) {
             mapOf(
@@ -146,7 +154,7 @@ object DiagnosticVisualizer {
             textSize = 11f
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         }
-        canvas.drawText("PERSISTENT MINIMAP CANDIDATE", 7f, 20f, text)
+        canvas.drawText("CURRENT FRAME CANDIDATE", 7f, 20f, text)
 
         val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -184,7 +192,7 @@ object DiagnosticVisualizer {
         }
         text.textSize = 8f
         text.color = Color.LTGRAY
-        canvas.drawText("FIXED VIEWPORT ONLY - NOT REGISTERED", 7f, bitmap.height - 5f, text)
+        canvas.drawText("LATEST FRAME ONLY - NOT REGISTERED", 7f, bitmap.height - 5f, text)
         return bitmap
     }
 

@@ -17,28 +17,26 @@ class ExplorationMapTest {
         )
     )
 
-    @Test fun unionsGeometryCellsAcrossConfirmedFrames() {
+    @Test fun secondConfirmedFrameReplacesFirstInsteadOfUnioning() {
         val map = ExplorationMap(4)
         assertEquals(4, map.observe(confirmedFrame(listOf("1100", "1100", "0000", "0000"))))
         assertEquals(4, map.observe(confirmedFrame(listOf("0011", "0011", "0000", "0000"))))
         val summary = map.summary()
         assertEquals(2, summary["observations"])
-        assertEquals(8, summary["occupied_cells"])
-        val rows = summary["mask_rows"] as List<*>
-        assertEquals("1111", rows[0])
-        assertEquals("1111", rows[1])
-        assertEquals("0000", rows[2])
-        assertEquals("0000", rows[3])
+        assertEquals(4, summary["occupied_cells"])
+        assertEquals(4, summary["candidate_cells"])
+        assertEquals(listOf("0011", "0011", "0000", "0000"), summary["mask_rows"])
+        assertEquals(listOf("UUEE", "UUEE", "UUUU", "UUUU"), summary["state_rows"])
+        assertEquals("REPLACE_WITH_LATEST_CONFIRMED_FRAME_NO_UNREGISTERED_UNION", summary["merge_policy"])
     }
 
-    @Test fun repeatedFrameIncreasesHitsButDoesNotAddNewCells() {
+    @Test fun repeatedFrameDoesNotCreateHistoricalHitAccumulation() {
         val map = ExplorationMap(4)
         val frame = confirmedFrame(listOf("1000", "0000", "0000", "0000"))
         assertEquals(1, map.observe(frame))
-        assertEquals(0, map.observe(frame))
+        assertEquals(1, map.observe(frame))
         assertEquals(1, map.summary()["occupied_cells"])
         assertEquals(2, map.summary()["observations"])
-        assertEquals(2, map.summary()["total_candidate_hits"])
     }
 
     @Test fun ignoresFramesWithoutConfirmedMinimapOrGeometry() {
@@ -58,15 +56,17 @@ class ExplorationMapTest {
         assertEquals(0, map.summary()["occupied_cells"])
     }
 
-    @Test fun rejectsMalformedMaskRows() {
+    @Test fun rejectsMalformedMaskRowsWithoutErasingPreviousFrame() {
         val map = ExplorationMap(4)
+        assertEquals(1, map.observe(confirmedFrame(listOf("1000", "0000", "0000", "0000"))))
         assertEquals(0, map.observe(confirmedFrame(listOf("1000", "010", "0000", "0000"))))
-        assertEquals(0, map.observationCount)
+        assertEquals(1, map.observationCount)
+        assertEquals(listOf("1000", "0000", "0000", "0000"), map.summary()["mask_rows"])
         assertFalse(map.summary()["world_map_ready"] as Boolean)
         assertTrue((map.summary()["registration_status"] as String).contains("NOT_REGISTERED"))
     }
 
-    @Test fun accumulatesExploredCellsButReplacesCurrentVisibleLayer() {
+    @Test fun visibleLayerIsReplacedAlongWithCandidateLayer() {
         val map = ExplorationMap(4)
         assertEquals(2, map.observe(confirmedFrame(
             listOf("1100", "0000", "0000", "0000"),
@@ -77,11 +77,12 @@ class ExplorationMapTest {
             listOf("0010", "0000", "0000", "0000")
         )))
         val summary = map.summary()
-        assertEquals(listOf("1111", "0000", "0000", "0000"), summary["mask_rows"])
-        assertEquals(listOf("EEVE", "UUUU", "UUUU", "UUUU"), summary["state_rows"])
+        assertEquals(listOf("0011", "0000", "0000", "0000"), summary["mask_rows"])
+        assertEquals(listOf("UUVE", "UUUU", "UUUU", "UUUU"), summary["state_rows"])
+        assertEquals(1, summary["visible_cells"])
     }
 
-    @Test fun rejectsVisibleCellsOutsideExploredGeometry() {
+    @Test fun rejectsVisibleCellsOutsideCandidateGeometry() {
         val map = ExplorationMap(4)
         assertEquals(0, map.observe(confirmedFrame(
             listOf("1000", "0000", "0000", "0000"),
@@ -91,7 +92,7 @@ class ExplorationMapTest {
         assertEquals(listOf("UUUU", "UUUU", "UUUU", "UUUU"), map.summary()["state_rows"])
     }
 
-    @Test fun unconfirmedFramesDoNotEraseLatestVisibleLayer() {
+    @Test fun unconfirmedFramesDoNotEraseLatestConfirmedFrame() {
         val map = ExplorationMap(4)
         map.observe(confirmedFrame(
             listOf("1100", "0000", "0000", "0000"),
@@ -106,4 +107,12 @@ class ExplorationMapTest {
         assertEquals(listOf("VEUU", "UUUU", "UUUU", "UUUU"), map.summary()["state_rows"])
     }
 
+    @Test fun unknownCellsRemainUnknownAndAreNotPromotedToFree() {
+        val map = ExplorationMap(4)
+        map.observe(confirmedFrame(listOf("0100", "0000", "0000", "0000")))
+        val states = map.summary()["state_rows"] as List<*>
+        assertEquals("UEUU", states[0])
+        assertEquals("UUUU", states[1])
+        assertEquals("GEOMETRY_CANDIDATE_NOT_VERIFIED_WALKABLE", map.summary()["semantic_result"])
+    }
 }

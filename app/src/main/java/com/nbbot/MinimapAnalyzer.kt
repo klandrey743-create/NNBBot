@@ -29,12 +29,16 @@ object MinimapAnalyzer {
     private const val CONTENT_RIGHT_REFERENCE = 38.0
     private const val CONTENT_BOTTOM_REFERENCE = 28.0
 
+    @Synchronized
     fun analyze(bitmap: Bitmap): Map<String, Any?> {
-        if (!OpenCVLoader.initLocal()) return mapOf(
+        if (!OpenCVLoader.initLocal()) {
+            MinimapPairwiseRegistrar.reset()
+            return mapOf(
             "status" to "opencv_unavailable",
             "map_presence" to MinimapPresence.UNKNOWN.name,
             "map_presence_confidence" to 0.0
-        )
+            )
+        }
         val rgba = Mat()
         val rgb = Mat()
         val hsv = Mat()
@@ -73,6 +77,7 @@ object MinimapAnalyzer {
             if (presence.presence != MinimapPresence.PRESENT ||
                 presence.confidence < MinimapPresenceClassifier.MIN_ACCEPT_CONFIDENCE
             ) {
+                MinimapPairwiseRegistrar.reset()
                 return common + ("status" to if (presence.presence == MinimapPresence.ABSENT) {
                     "map_not_present"
                 } else {
@@ -86,6 +91,7 @@ object MinimapAnalyzer {
             val contentWidth = contentBounds[2]
             val contentHeight = contentBounds[3]
             val contentRegion = region.submat(Rect(contentLeft, contentTop, contentWidth, contentHeight))
+            val registrationGray = Mat()
             val red = Mat()
             val redLow = Mat()
             val redHigh = Mat()
@@ -99,6 +105,8 @@ object MinimapAnalyzer {
                 Core.inRange(contentRegion, Scalar(18.0, 90.0, 100.0), Scalar(38.0, 255.0, 255.0), yellow)
                 val area = (contentWidth * contentHeight).toDouble().coerceAtLeast(1.0)
                 val geometry = MinimapGeometryExtractor.extract(contentRegion)
+                Core.extractChannel(contentRegion, registrationGray, 2)
+                val registration = MinimapPairwiseRegistrar.observe(registrationGray)
                 return common + mapOf(
                     "status" to "features_extracted",
                     "content_roi_in_minimap_crop" to contentBounds,
@@ -109,13 +117,15 @@ object MinimapAnalyzer {
                     "red_components" to components(red),
                     "cyan_components" to components(cyan),
                     "yellow_components" to components(yellow),
+                    "registration" to registration,
                     "geometry" to geometry,
                     "semantic_result" to (geometry["semantic_result"] ?: "UNVERIFIED")
                 )
             } finally {
-                red.release(); redLow.release(); redHigh.release(); cyan.release(); yellow.release(); contentRegion.release()
+                registrationGray.release(); red.release(); redLow.release(); redHigh.release(); cyan.release(); yellow.release(); contentRegion.release()
             }
         } catch (t: Throwable) {
+            MinimapPairwiseRegistrar.reset()
             return mapOf(
                 "status" to "analysis_error",
                 "error" to t.javaClass.simpleName,

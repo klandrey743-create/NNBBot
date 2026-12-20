@@ -1,0 +1,263 @@
+package com.nbbot
+
+import org.opencv.calib3d.Calib3d
+import org.opencv.core.Core
+import org.opencv.core.Mat
+import org.opencv.core.MatOfDMatch
+import org.opencv.core.MatOfKeyPoint
+import org.opencv.core.MatOfPoint2f
+import org.opencv.features2d.BFMatcher
+import org.opencv.features2d.ORB
+import kotlin.math.atan2
+import kotlin.math.sqrt
+
+/**
+ * Estimates a diagnostic-only similarity transform between consecutive confirmed
+ * minimap content frames. It never merges map cells or returns navigation coordinates.
+ */
+object MinimapPairwiseRegistrar {
+    private const val MAX_FEATURES = 1200
+    private const val LOWE_RATIO = 0.75
+    private const val RANSAC_REPROJECTION_THRESHOLD_PX = 3.0
+    private const val RANSAC_MAX_ITERATIONS = 2500L
+    private const val RANSAC_CONFIDENCE = 0.995
+    private const val RANSAC_REFINE_ITERATIONS = 10L
+
+    private val lock = Any()
+    private val orb by lazy { ORB.create(MAX_FEATURES) }
+    private val matcher by lazy { BFMatcher.create(Core.NORM_HAMMING, false) }
+    private var previousKeypoints: Array<org.opencv.core.KeyPoint>? = null
+    private var previousDescriptors: Mat? = null
+    private var previousWidth = 0
+    private var previousHeight = 0
+
+    fun reset() = synchronized(lock) {
+        previousDescriptors?.release()
+        previousDescriptors = null
+        previousKeypoints = null
+        previousWidth = 0
+        previousHeight = 0
+    }
+
+    fun observe(gray: Mat): Map<String, Any?> = synchronized(lock) {
+        if (gray.empty() || gray.channels() != 1) {
+            reset()
+            return@synchronized mapOf(
+                "status" to "registration_unavailable",
+                "reason" to "INVALID_GRAYSCALE_INPUT",
+                "world_map_merge_allowed" to false
+            )
+        }
+
+        val keypoints = MatOfKeyPoint()
+        val descriptors = Mat()
+        val emptyMask = Mat()
+        try {
+            orb.detectAndCompute(gray, emptyMask, keypoints, descriptors)
+            val currentPoints = keypoints.toArray()
+            if (descriptors.empty() || currentPoints.isEmpty()) {
+                replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
+                return@synchronized mapOf(
+                    "status" to "registration_unavailable",
+                    "reason" to "NO_FEATURE_DESCRIPTORS",
+                    "keypoint_count" to currentPoints.size,
+                    "world_map_merge_allowed" to false
+                )
+            }
+
+            val oldDescriptors = previousDescriptors
+            val oldPoints = previousKeypoints
+            if (oldDescriptors == null || oldPoints == null) {
+                replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
+                return@synchronized mapOf(
+                    "status" to "registration_warmup",
+                    "reason" to "FIRST_CONFIRMED_FRAME",
+                    "keypoint_count" to currentPoints.size,
+                    "world_map_merge_allowed" to false
+                )
+            }
+            if (previousWidth != gray.cols() || previousHeight != gray.rows()) {
+                val oldWidth = previousWidth
+                val oldHeight = previousHeight
+                replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
+                return@synchronized mapOf(
+                    "status" to "registration_rejected",
+                    "reason" to "VIEWPORT_DIMENSIONS_CHANGED",
+                    "previous_viewport" to listOf(oldWidth, oldHeight),
+                    "current_viewport" to listOf(gray.cols(), gray.rows()),
+                    "world_map_merge_allowed" to false
+                )
+            }
+
+            val pairs = ArrayList<MatOfDMatch>()
+            val fromPoints = ArrayList<org.opencv.core.Point>()
+            val toPoints = ArrayList<org.opencv.core.Point>()
+            val from = MatOfPoint2f()
+            val to = MatOfPoint2f()
+            val inlierMask = Mat()
+            val transform = Mat()
+            try {
+                matcher.knnMatch(oldDescriptors, descriptors, pairs, 2)
+                var goodMatches = 0
+                pairs.forEach { pair ->
+                    val candidates = pair.toArray()
+                    if (candidates.size >= 2 &&
+                        candidates[0].distance < LOWE_RATIO * candidates[1].distance
+                    ) {
+                        val match = candidates[0]
+                        if (match.queryIdx in oldPoints.indices && match.trainIdx in currentPoints.indices) {
+                            fromPoints.add(oldPoints[match.queryIdx].pt)
+                            toPoints.add(currentPoints[match.trainIdx].pt)
+                            goodMatches++
+                        }
+                    }
+                }
+
+                if (goodMatches < 3) {
+                    replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
+                    return@synchronized rejected("TOO_FEW_RATIO_TEST_MATCHES", currentPoints.size, goodMatches)
+                }
+
+                from.fromList(fromPoints)
+                to.fromList(toPoints)
+                val estimated = Calib3d.estimateAffinePartial2D(
+                    from, to, inlierMask, Calib3d.RANSAC,
+                    RANSAC_REPROJECTION_THRESHOLD_PX,
+                    RANSAC_MAX_ITERATIONS, RANSAC_CONFIDENCE,
+                    RANSAC_REFINE_ITERATIONS
+                )
+                estimated.copyTo(transform)
+                estimated.release()
+                if (transform.empty() || transform.rows() != 2 || transform.cols() != 3) {
+                    replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
+                    return@synchronized rejected("RANSAC_TRANSFORM_UNAVAILABLE", currentPoints.size, goodMatches)
+                }
+
+                val a = transform.get(0, 0)?.firstOrNull()
+                val b = transform.get(1, 0)?.firstOrNull()
+                val tx = transform.get(0, 2)?.firstOrNull()
+                val ty = transform.get(1, 2)?.firstOrNull()
+                if (a == null || b == null || tx == null || ty == null) {
+                    replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
+                    return@synchronized rejected("INVALID_TRANSFORM_MATRIX", currentPoints.size, goodMatches)
+                }
+                val scale = sqrt(a * a + b * b)
+                val rotation = Math.toDegrees(atan2(b, a))
+
+                val residuals = ArrayList<Double>()
+                val inlierCorrespondences = ArrayList<List<Double>>()
+                var inlierCount = 0
+                for (index in fromPoints.indices) {
+                    val isInlier = inlierMask.get(index, 0)?.firstOrNull()?.toInt() == 1
+                    if (!isInlier) continue
+                    inlierCount++
+                    val point = fromPoints[index]
+                    val target = toPoints[index]
+                    val projectedX = a * point.x - b * point.y + tx
+                    val projectedY = b * point.x + a * point.y + ty
+                    residuals.add(kotlin.math.hypot(projectedX - target.x, projectedY - target.y))
+                    if (inlierCorrespondences.size < 120) {
+                        inlierCorrespondences.add(listOf(point.x, point.y, target.x, target.y))
+                    }
+                }
+                val medianError = median(residuals)
+                val ratio = if (goodMatches == 0) 0.0 else inlierCount.toDouble() / goodMatches
+                val evidence = MinimapRegistrationEvidence(
+                    viewportWidth = gray.cols(),
+                    viewportHeight = gray.rows(),
+                    inlierCount = inlierCount,
+                    inlierRatio = ratio,
+                    medianReprojectionErrorPx = medianError,
+                    scale = scale,
+                    rotationDegrees = rotation,
+                    translationXpx = tx,
+                    translationYpx = ty,
+                    sameDisplayMode = true
+                )
+                val decision = MinimapRegistrationQualityGate.evaluate(evidence)
+                val result = mapOf(
+                    "status" to if (decision.acceptedForDiagnostics) "registration_candidate" else "registration_rejected",
+                    "reason" to decision.reason,
+                    "estimator" to "ORB_BF_HAMMING_RATIO_RANSAC_PARTIAL_AFFINE",
+                    "reference_frame_relation" to "IMMEDIATELY_PREVIOUS_CONFIRMED_MINIMAP_FRAME",
+                    "transform_direction" to "PREVIOUS_VIEWPORT_TO_CURRENT_VIEWPORT",
+                    "previous_keypoints" to oldPoints.size,
+                    "current_keypoints" to currentPoints.size,
+                    "ratio_test_matches" to goodMatches,
+                    "inlier_count" to inlierCount,
+                    "inlier_ratio" to ratio,
+                    "median_reprojection_error_px" to medianError,
+                    "inlier_correspondences_sample" to inlierCorrespondences,
+                    "inlier_correspondences_sample_limit" to 120,
+                    "scale" to scale,
+                    "rotation_degrees" to rotation,
+                    "translation_x_px" to tx,
+                    "translation_y_px" to ty,
+                    "transform_2x3" to listOf(
+                        listOf(a, -b, tx),
+                        listOf(b, a, ty)
+                    ),
+                    "accepted_for_diagnostics" to decision.acceptedForDiagnostics,
+                    "same_display_mode_basis" to "CONSECUTIVE_CONFIRMED_MINIMAP_FRAMES",
+                    "world_map_merge_allowed" to false
+                )
+                replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
+                return@synchronized result
+            } finally {
+                pairs.forEach { it.release() }
+                from.release()
+                to.release()
+                inlierMask.release()
+                transform.release()
+            }
+        } catch (t: Throwable) {
+            reset()
+            mapOf(
+                "status" to "registration_error",
+                "reason" to t.javaClass.simpleName,
+                "world_map_merge_allowed" to false
+            )
+        } finally {
+            keypoints.release()
+            descriptors.release()
+            emptyMask.release()
+        }
+    }
+
+    private fun replacePrevious(
+        keypoints: Array<org.opencv.core.KeyPoint>,
+        descriptors: Mat,
+        width: Int,
+        height: Int
+    ) {
+        previousDescriptors?.release()
+        if (descriptors.empty() || keypoints.isEmpty()) {
+            previousDescriptors = null
+            previousKeypoints = null
+        } else {
+            previousDescriptors = descriptors.clone()
+            previousKeypoints = keypoints
+        }
+        previousWidth = width
+        previousHeight = height
+    }
+
+    private fun rejected(reason: String, keypoints: Int, matches: Int) = mapOf(
+        "status" to "registration_rejected",
+        "reason" to reason,
+        "current_keypoints" to keypoints,
+        "ratio_test_matches" to matches,
+        "world_map_merge_allowed" to false
+    )
+
+    private fun median(values: List<Double>): Double {
+        if (values.isEmpty()) return Double.POSITIVE_INFINITY
+        val sorted = values.sorted()
+        val middle = sorted.size / 2
+        return if (sorted.size % 2 == 0) {
+            (sorted[middle - 1] + sorted[middle]) / 2.0
+        } else {
+            sorted[middle]
+        }
+    }
+}

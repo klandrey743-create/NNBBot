@@ -95,7 +95,7 @@ object DiagnosticVisualizer {
 
             val geometry = analysis["geometry"] as? Map<*, *> ?: emptyMap<String, Any>()
             val details = JSONObject()
-                .put("schema_version", 4)
+                .put("schema_version", 5)
                 .put("source_frame", "frames/original/${sourceFrame.name}")
                 .put("minimap_crop", "frames/minimap/${cropFile.name}")
                 .put("bot_map_visualization", "frames/bot_map/${overlayFile.name}")

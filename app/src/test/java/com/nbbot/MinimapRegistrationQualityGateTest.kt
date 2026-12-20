@@ -66,6 +66,16 @@ class MinimapRegistrationQualityGateTest {
             MinimapRegistrationQualityGate.evaluate(evidence(gridCells = -1)).reason)
     }
 
+
+    @Test fun rejectsSpatialCoverageOutsideFourByFourGrid() {
+        assertEquals("INVALID_INLIER_SPATIAL_COVERAGE",
+            MinimapRegistrationQualityGate.evaluate(evidence(gridCells = 17)).reason)
+        assertEquals("INVALID_INLIER_SPATIAL_COVERAGE",
+            MinimapRegistrationQualityGate.evaluate(evidence(gridColumns = 5)).reason)
+        assertEquals("INVALID_INLIER_SPATIAL_COVERAGE",
+            MinimapRegistrationQualityGate.evaluate(evidence(gridRows = 5)).reason)
+    }
+
     @Test fun rejectsWeakInlierRatio() {
         assertEquals("LOW_INLIER_RATIO",
             MinimapRegistrationQualityGate.evaluate(evidence(ratio = 0.29)).reason)

@@ -138,7 +138,21 @@ object DiagnosticExporter {
                     )
                     fields.forEach { key ->
                         if (registration.has(key) && !registration.isNull(key)) {
-                            record[key] = registration.get(key)
+                            record[key] = if (key == "transform_2x3") {
+                                val matrix = registration.optJSONArray(key)
+                                if (matrix == null) registration.get(key) else {
+                                    (0 until matrix.length()).map { rowIndex ->
+                                        val row = matrix.optJSONArray(rowIndex)
+                                        if (row == null) emptyList<Double>() else {
+                                            (0 until row.length()).map { columnIndex ->
+                                                row.optDouble(columnIndex, Double.NaN)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                registration.get(key)
+                            }
                         }
                     }
                     record

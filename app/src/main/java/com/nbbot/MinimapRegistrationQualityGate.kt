@@ -16,7 +16,10 @@ data class MinimapRegistrationEvidence(
     val rotationDegrees: Double,
     val translationXpx: Double,
     val translationYpx: Double,
-    val sameDisplayMode: Boolean
+    val sameDisplayMode: Boolean,
+    val inlierGridCellCount: Int,
+    val inlierGridColumnCount: Int,
+    val inlierGridRowCount: Int
 )
 
 data class MinimapRegistrationDecision(
@@ -33,6 +36,9 @@ object MinimapRegistrationQualityGate {
     const val MAX_SCALE = 1.67
     const val MAX_ABS_ROTATION_DEGREES = 8.0
     const val MAX_TRANSLATION_FRACTION = 0.40
+    const val MIN_INLIER_GRID_CELLS = 4
+    const val MIN_INLIER_GRID_COLUMNS = 2
+    const val MIN_INLIER_GRID_ROWS = 2
 
     fun evaluate(evidence: MinimapRegistrationEvidence): MinimapRegistrationDecision {
         if (evidence.viewportWidth <= 0 || evidence.viewportHeight <= 0) {
@@ -55,6 +61,13 @@ object MinimapRegistrationQualityGate {
         if (evidence.scale <= 0.0) return reject("INVALID_SCALE")
 
         if (evidence.inlierCount < MIN_INLIERS) return reject("TOO_FEW_INLIERS")
+        if (evidence.inlierGridCellCount < 0 || evidence.inlierGridColumnCount < 0 || evidence.inlierGridRowCount < 0) {
+            return reject("INVALID_INLIER_SPATIAL_COVERAGE")
+        }
+        if (evidence.inlierGridCellCount < MIN_INLIER_GRID_CELLS ||
+            evidence.inlierGridColumnCount < MIN_INLIER_GRID_COLUMNS ||
+            evidence.inlierGridRowCount < MIN_INLIER_GRID_ROWS
+        ) return reject("INLIERS_SPATIALLY_CONCENTRATED")
         if (evidence.inlierRatio < MIN_INLIER_RATIO) return reject("LOW_INLIER_RATIO")
         if (evidence.medianReprojectionErrorPx > MAX_MEDIAN_REPROJECTION_ERROR_PX) {
             return reject("HIGH_REPROJECTION_ERROR")

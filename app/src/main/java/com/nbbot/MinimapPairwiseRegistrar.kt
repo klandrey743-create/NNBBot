@@ -162,6 +162,18 @@ object MinimapPairwiseRegistrar {
                 }
                 val medianError = median(residuals)
                 val ratio = if (goodMatches == 0) 0.0 else inlierCount.toDouble() / goodMatches
+                val inlierGridCells = HashSet<Int>()
+                val inlierGridColumns = HashSet<Int>()
+                val inlierGridRows = HashSet<Int>()
+                for (point in fromPoints.indices) {
+                    if (inlierMask.get(point, 0)?.firstOrNull()?.toInt() != 1) continue
+                    val source = fromPoints[point]
+                    val column = (source.x / gray.cols() * 4.0).toInt().coerceIn(0, 3)
+                    val row = (source.y / gray.rows() * 4.0).toInt().coerceIn(0, 3)
+                    inlierGridCells.add(row * 4 + column)
+                    inlierGridColumns.add(column)
+                    inlierGridRows.add(row)
+                }
                 val evidence = MinimapRegistrationEvidence(
                     viewportWidth = gray.cols(),
                     viewportHeight = gray.rows(),
@@ -172,7 +184,10 @@ object MinimapPairwiseRegistrar {
                     rotationDegrees = rotation,
                     translationXpx = tx,
                     translationYpx = ty,
-                    sameDisplayMode = true
+                    sameDisplayMode = true,
+                    inlierGridCellCount = inlierGridCells.size,
+                    inlierGridColumnCount = inlierGridColumns.size,
+                    inlierGridRowCount = inlierGridRows.size
                 )
                 val decision = MinimapRegistrationQualityGate.evaluate(evidence)
                 val result = mapOf(
@@ -186,6 +201,10 @@ object MinimapPairwiseRegistrar {
                     "ratio_test_matches" to goodMatches,
                     "inlier_count" to inlierCount,
                     "inlier_ratio" to ratio,
+                    "inlier_grid_cell_count" to inlierGridCells.size,
+                    "inlier_grid_column_count" to inlierGridColumns.size,
+                    "inlier_grid_row_count" to inlierGridRows.size,
+                    "inlier_grid_size" to "4x4",
                     "median_reprojection_error_px" to medianError,
                     "inlier_correspondences_sample" to inlierCorrespondences,
                     "inlier_correspondences_sample_limit" to 120,

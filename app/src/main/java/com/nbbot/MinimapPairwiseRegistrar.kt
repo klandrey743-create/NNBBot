@@ -93,6 +93,7 @@ object MinimapPairwiseRegistrar {
             }
 
             val pairs = ArrayList<MatOfDMatch>()
+            val reversePairs = ArrayList<MatOfDMatch>()
             val fromPoints = ArrayList<org.opencv.core.Point>()
             val toPoints = ArrayList<org.opencv.core.Point>()
             val correspondenceRecords = ArrayList<MutableList<Double>>()
@@ -102,14 +103,29 @@ object MinimapPairwiseRegistrar {
             val transform = Mat()
             try {
                 matcher.knnMatch(oldDescriptors, descriptors, pairs, 2)
-                var goodMatches = 0
+                matcher.knnMatch(descriptors, oldDescriptors, reversePairs, 2)
+                val reverseBestByCurrent = HashMap<Int, Int>()
+                reversePairs.forEach { pair ->
+                    val candidates = pair.toArray()
+                    if (candidates.size >= 2 &&
+                        candidates[0].distance < LOWE_RATIO * candidates[1].distance
+                    ) {
+                        reverseBestByCurrent[candidates[0].queryIdx] = candidates[0].trainIdx
+                    }
+                }
+                var ratioTestMatches = 0
+                var mutualMatches = 0
                 pairs.forEach { pair ->
                     val candidates = pair.toArray()
                     if (candidates.size >= 2 &&
                         candidates[0].distance < LOWE_RATIO * candidates[1].distance
                     ) {
+                        ratioTestMatches++
                         val match = candidates[0]
-                        if (match.queryIdx in oldPoints.indices && match.trainIdx in currentPoints.indices) {
+                        if (match.queryIdx in oldPoints.indices &&
+                            match.trainIdx in currentPoints.indices &&
+                            reverseBestByCurrent[match.trainIdx] == match.queryIdx
+                        ) {
                             fromPoints.add(oldPoints[match.queryIdx].pt)
                             toPoints.add(currentPoints[match.trainIdx].pt)
                             correspondenceRecords.add(mutableListOf(
@@ -120,10 +136,11 @@ object MinimapPairwiseRegistrar {
                                 0.0,
                                 match.distance.toDouble()
                             ))
-                            goodMatches++
+                            mutualMatches++
                         }
                     }
                 }
+                val goodMatches = mutualMatches
 
                 if (goodMatches < 3) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
@@ -215,7 +232,8 @@ object MinimapPairwiseRegistrar {
                     "transform_direction" to "PREVIOUS_VIEWPORT_TO_CURRENT_VIEWPORT",
                     "previous_keypoints" to oldPoints.size,
                     "current_keypoints" to currentPoints.size,
-                    "ratio_test_matches" to goodMatches,
+                    "ratio_test_matches" to ratioTestMatches,
+                    "mutual_matches" to mutualMatches,
                     "inlier_count" to inlierCount,
                     "inlier_ratio" to ratio,
                     "inlier_grid_cell_count" to inlierGridCells.size,

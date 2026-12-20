@@ -131,14 +131,28 @@ object DiagnosticExporter {
                     val record = linkedMapOf<String, Any?>("source_frame" to details.optString("source_frame", file.name))
                     val fields = listOf(
                         "status", "reason", "accepted_for_diagnostics", "source_frame", "target_frame",
-                        "pairwise_correspondences_sample", "pairwise_correspondences_sample_columns",
+                        "transform_2x3", "pairwise_correspondences_sample", "pairwise_correspondences_sample_columns",
                         "inlier_count", "inlier_ratio", "median_reprojection_error_px", "scale",
                         "rotation_degrees", "translation_x_px", "translation_y_px",
                         "inlier_grid_cell_count", "inlier_grid_column_count", "inlier_grid_row_count"
                     )
                     fields.forEach { key ->
                         if (registration.has(key) && !registration.isNull(key)) {
-                            record[key] = registration.get(key)
+                            record[key] = if (key == "transform_2x3") {
+                                val matrix = registration.optJSONArray(key)
+                                if (matrix == null) registration.get(key) else {
+                                    (0 until matrix.length()).map { rowIndex ->
+                                        val row = matrix.optJSONArray(rowIndex)
+                                        if (row == null) emptyList<Double>() else {
+                                            (0 until row.length()).map { columnIndex ->
+                                                row.optDouble(columnIndex, Double.NaN)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                registration.get(key)
+                            }
                         }
                     }
                     record
@@ -151,7 +165,7 @@ object DiagnosticExporter {
         val frameArray = JSONArray()
         frameRecords.forEach { record ->
             val json = JSONObject()
-            record.forEach { (key, value) -> json.put(key, value) }
+            record.forEach { (key, value) -> json.put(key, if (value is List<*>) JSONArray(value) else value) }
             frameArray.put(json)
         }
         val output = JSONObject()

@@ -130,8 +130,9 @@ object DiagnosticExporter {
                     val registration = details.optJSONObject("pairwise_registration") ?: return@mapNotNull null
                     val record = linkedMapOf<String, Any?>("source_frame" to details.optString("source_frame", file.name))
                     val fields = listOf(
-                        "status", "reason", "accepted_for_diagnostics", "inlier_count",
-                        "inlier_ratio", "median_reprojection_error_px", "scale",
+                        "status", "reason", "accepted_for_diagnostics", "source_frame", "target_frame",
+                        "pairwise_correspondences_sample", "pairwise_correspondences_sample_columns",
+                        "inlier_count", "inlier_ratio", "median_reprojection_error_px", "scale",
                         "rotation_degrees", "translation_x_px", "translation_y_px",
                         "inlier_grid_cell_count", "inlier_grid_column_count", "inlier_grid_row_count"
                     )

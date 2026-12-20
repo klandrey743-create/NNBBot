@@ -128,7 +128,7 @@ object DiagnosticVisualizer {
                 "map_snapshot_fresh_for_source_frame" to snapshotFresh,
                 "details_json" to "frames/bot_map/${detailsFile.name}",
                 "roi_px" to listOf(x, y, width, height),
-                "map_kind" to "CURRENT_FRAME_SEMANTIC_CANDIDATE"
+                "map_kind" to "CURRENT_FRAME_GEOMETRY_CANDIDATE"
             )
         } catch (t: Throwable) {
             mapOf(
@@ -270,6 +270,16 @@ object DiagnosticVisualizer {
         }
     }
 
+    internal fun componentBoundsInCrop(
+        left: Float, top: Float, width: Float, height: Float,
+        contentOffsetX: Float, contentOffsetY: Float
+    ): List<Float> = listOf(
+        contentOffsetX + left,
+        contentOffsetY + top,
+        contentOffsetX + left + width,
+        contentOffsetY + top + height
+    )
+
     private fun drawComponents(
         canvas: Canvas,
         bitmap: Bitmap,
@@ -298,11 +308,12 @@ object DiagnosticVisualizer {
             // Components are measured in the inner content ROI; translate to crop coordinates.
             val centerX = offsetX + (((feature["x"] as? Number)?.toFloat() ?: 0f) * contentWidth)
             val centerY = offsetY + (((feature["y"] as? Number)?.toFloat() ?: 0f) * contentHeight)
+            val bounds = componentBoundsInCrop(left, top, width, height, offsetX, offsetY)
             canvas.drawRect(RectF(
-                (offsetX + left).coerceIn(0f, bitmap.width.toFloat()),
-                (offsetY + top).coerceIn(0f, bitmap.height.toFloat()),
-                (offsetX + left + width).coerceIn(0f, bitmap.width.toFloat()),
-                (offsetY + top + height).coerceIn(0f, bitmap.height.toFloat())
+                bounds[0].coerceIn(0f, bitmap.width.toFloat()),
+                bounds[1].coerceIn(0f, bitmap.height.toFloat()),
+                bounds[2].coerceIn(0f, bitmap.width.toFloat()),
+                bounds[3].coerceIn(0f, bitmap.height.toFloat())
             ), stroke)
             canvas.drawCircle(centerX, centerY, 3.5f, fill)
         }

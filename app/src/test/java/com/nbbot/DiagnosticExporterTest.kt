@@ -27,28 +27,36 @@ class DiagnosticExporterTest {
         }
     }
 
-
     @Test fun exportsPairwiseRegistrationAuditFromFrameJson() {
         val session = Files.createTempDirectory("nnbbot-registration-audit").toFile()
         try {
             val directory = File(session, "frames/bot_map")
             directory.mkdirs()
             File(directory, "frame_01_100_map.json").writeText(
-                """{"source_frame":"frames/original/frame_01_100.jpg","pairwise_registration":{"status":"registration_candidate","reason":"QUALITY_GATE_PASSED","accepted_for_diagnostics":true,"source_frame":"frame_00_000.jpg","target_frame":"frame_01_100.jpg","pairwise_correspondences_sample":[[1,2,3,4,1,12.5]],"inlier_count":32,"inlier_ratio":0.8,"scale":1.0,"inlier_grid_cell_count":5}}"""
+                """{"source_frame":"frames/original/frame_01_100.jpg","pairwise_registration":{"status":"registration_candidate","reason":"QUALITY_GATE_PASSED","accepted_for_diagnostics":true,"source_frame":"frame_00_000.jpg","target_frame":"frame_01_100.jpg","transform_2x3":[[1.0,0.0,4.0],[0.0,1.0,2.0]],"pairwise_correspondences_sample":[[1,2,3,4,1,12.5]],"inlier_count":32,"inlier_ratio":0.8,"scale":1.0,"inlier_grid_cell_count":5}}"""
             )
             File(directory, "frame_02_200_map.json").writeText(
-                """{"source_frame":"frames/original/frame_02_200.jpg","pairwise_registration":{"status":"registration_rejected","reason":"TOO_FEW_INLIERS","accepted_for_diagnostics":false,"inlier_count":2}}"""
+                """{"source_frame":"frames/original/frame_02_200.jpg","pairwise_registration":{"status":"registration_candidate","reason":"QUALITY_GATE_PASSED","accepted_for_diagnostics":true,"source_frame":"frame_01_100.jpg","target_frame":"frame_02_200.jpg","transform_2x3":[[1.0,0.0,3.0],[0.0,1.0,1.0]],"inlier_count":28,"inlier_ratio":0.7,"scale":1.0,"inlier_grid_cell_count":6}}"""
+            )
+            File(directory, "frame_03_300_map.json").writeText(
+                """{"source_frame":"frames/original/frame_03_300.jpg","pairwise_registration":{"status":"registration_rejected","reason":"TOO_FEW_INLIERS","accepted_for_diagnostics":false,"inlier_count":2}}"""
             )
 
             val audit = DiagnosticExporter.createRegistrationAudit(session)
             val summary = audit.getJSONObject("summary")
-            assertEquals(2, summary.getInt("frame_registration_count"))
-            assertEquals(1, summary.getInt("candidate_count"))
+            assertEquals(3, summary.getInt("frame_registration_count"))
+            assertEquals(2, summary.getInt("candidate_count"))
             assertEquals(1, summary.getInt("rejected_count"))
-            assertEquals(2, audit.getJSONArray("frames").length())
-            assertEquals("frame_00_000.jpg", audit.getJSONArray("frames").getJSONObject(0).getString("source_frame"))
-            assertEquals(1, audit.getJSONArray("frames").getJSONObject(0).getJSONArray("pairwise_correspondences_sample").length())
+            assertEquals(3, audit.getJSONArray("frames").length())
+            val firstFrame = audit.getJSONArray("frames").getJSONObject(0)
+            assertEquals("frame_00_000.jpg", firstFrame.getString("source_frame"))
+            assertEquals(1, firstFrame.getJSONArray("pairwise_correspondences_sample").length())
+            assertEquals(2, firstFrame.getJSONArray("transform_2x3").length())
+            val chain = summary.getJSONObject("transform_chain_audit")
+            assertEquals(1, chain.getInt("segment_count"))
+            assertEquals(2, chain.getJSONArray("segments").getJSONObject(0).getInt("edge_count"))
             assertEquals(false, audit.getBoolean("world_map_merge_allowed"))
+            assertEquals(false, audit.getBoolean("world_map_ready"))
             assertTrue(File(session, "registration_audit.json").isFile)
         } finally {
             session.deleteRecursively()

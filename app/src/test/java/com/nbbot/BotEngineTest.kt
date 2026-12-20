@@ -65,7 +65,7 @@ class BotEngineTest {
     @Test fun spatialMemoryIsNotMistakenForWorldMapBeforeRegistration() {
         val summary = BotEngine().mapSnapshot()
         assertEquals(false, summary["world_map_ready"])
-        assertEquals("FIXED_VIEWPORT_ONLY_AUTO_ZOOM_NOT_REGISTERED", summary["registration_status"])
+        assertEquals("SINGLE_FRAME_ONLY_PAN_ZOOM_NOT_REGISTERED", summary["registration_status"])
         assertFalse(summary["world_map_ready"] as Boolean)
     }
 

@@ -144,7 +144,7 @@ object MinimapPairwiseRegistrar {
 
                 if (goodMatches < 3) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
-                    return@synchronized rejected("TOO_FEW_RATIO_TEST_MATCHES", currentPoints.size, goodMatches, sourceFrameName, currentFrameName)
+                    return@synchronized rejected("TOO_FEW_MUTUAL_MATCHES", currentPoints.size, goodMatches, sourceFrameName, currentFrameName)
                 }
 
                 from.fromList(fromPoints)
@@ -225,7 +225,7 @@ object MinimapPairwiseRegistrar {
                 val result = mapOf(
                     "status" to if (decision.acceptedForDiagnostics) "registration_candidate" else "registration_rejected",
                     "reason" to decision.reason,
-                    "estimator" to "ORB_BF_HAMMING_RATIO_RANSAC_PARTIAL_AFFINE",
+                    "estimator" to "ORB_BF_HAMMING_MUTUAL_RATIO_RANSAC_PARTIAL_AFFINE",
                     "reference_frame_relation" to "IMMEDIATELY_PREVIOUS_CONFIRMED_MINIMAP_FRAME",
                     "source_frame" to (sourceFrameName ?: ""),
                     "target_frame" to (currentFrameName ?: ""),
@@ -262,6 +262,7 @@ object MinimapPairwiseRegistrar {
                 return@synchronized result
             } finally {
                 pairs.forEach { it.release() }
+                reversePairs.forEach { it.release() }
                 from.release()
                 to.release()
                 inlierMask.release()

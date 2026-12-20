@@ -32,7 +32,21 @@ Current registration policy: SINGLE_FRAME_ONLY_PAN_ZOOM_NOT_REGISTERED. Automati
 
 MinimapRegistrationQualityGate defines a fail-closed acceptance contract for a future pairwise transform estimator. It rejects display-mode changes, weak feature support, poor inlier ratio, high median reprojection error, implausible scale/rotation/translation, invalid dimensions and non-finite metrics.
 
-The current limits are conservative engineering defaults, not calibrated ground truth. The gate only labels evidence as acceptable for diagnostics. Its result explicitly keeps worldMapMergeAllowed=false. No feature matcher, transform estimation, temporal map merge or gameplay behavior is enabled by this class. The next implementation must produce the evidence metrics and validate the limits against labeled frame pairs before any transform can be trusted.
+The current limits are conservative engineering defaults, not calibrated ground truth. The gate only labels evidence as acceptable for diagnostics. Its result explicitly keeps worldMapMergeAllowed=false.
+
+MinimapPairwiseRegistrar now implements the first estimator pass:
+1. use the V channel of the confirmed inner content ROI as grayscale input;
+2. extract up to 1,200 ORB keypoints/descriptors;
+3. match consecutive confirmed frames with Hamming KNN and a 0.75 ratio test;
+4. estimate a 4-DoF similarity transform with RANSAC (3 px reprojection threshold);
+5. compute inlier count/ratio, median inlier reprojection error, scale, rotation and translation;
+6. pass those metrics through MinimapRegistrationQualityGate and save them in the per-frame JSON.
+
+The reference frame advances after every confirmed frame, even when a pair is rejected. An absent/unknown minimap or analysis error resets the temporal reference so the matcher cannot bridge across a hidden/uncertain interval. The reported transform maps points from the previous content viewport into the current content viewport.
+
+A preliminary offline run over the 18.12 recording sampled at about 1.8-second intervals found long stable sequences whose pairwise estimates stayed close to scale 1, near-zero rotation/translation and low residual. Other frame pairs produced coherent scale/translation changes, while UI transitions often produced too few inliers or implausible transforms. This supports trying pairwise registration, but does not validate a global map or the current thresholds. The recording is a single session and the display-mode label currently means only that both adjacent frames passed the minimap-presence gate; it is not a semantic classifier for every game overlay.
+
+The estimator is diagnostic-only. It does not warp images, update ExplorationMap, fuse observations, localize the player or authorize navigation. Even an accepted pair remains a candidate requiring independent validation. The next implementation must compare these outputs against labeled frame pairs and fresh device diagnostics before any transform can be trusted.
 
 ## Next engineering milestones
 

@@ -124,7 +124,7 @@ object MinimapPairwiseRegistrar {
                         val match = candidates[0]
                         if (match.queryIdx in oldPoints.indices &&
                             match.trainIdx in currentPoints.indices &&
-                            reverseBestByCurrent[match.trainIdx] == match.queryIdx
+                            isMutualBestMatch(match.queryIdx, match.trainIdx, reverseBestByCurrent)
                         ) {
                             fromPoints.add(oldPoints[match.queryIdx].pt)
                             toPoints.add(currentPoints[match.trainIdx].pt)
@@ -281,6 +281,12 @@ object MinimapPairwiseRegistrar {
             emptyMask.release()
         }
     }
+
+    internal fun isMutualBestMatch(
+        sourceIndex: Int,
+        targetIndex: Int,
+        reverseBestByTarget: Map<Int, Int>
+    ): Boolean = reverseBestByTarget[targetIndex] == sourceIndex
 
     private fun replacePrevious(
         keypoints: Array<org.opencv.core.KeyPoint>,

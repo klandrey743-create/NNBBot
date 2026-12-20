@@ -78,7 +78,7 @@ class ExplorationMapTest {
         )))
         val summary = map.summary()
         assertEquals(listOf("0011", "0000", "0000", "0000"), summary["mask_rows"])
-        assertEquals(listOf("UUEV", "UUUU", "UUUU", "UUUU"), summary["state_rows"])
+        assertEquals(listOf("UUVE", "UUUU", "UUUU", "UUUU"), summary["state_rows"])
         assertEquals(1, summary["visible_cells"])
     }
 

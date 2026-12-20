@@ -30,6 +30,7 @@ object MinimapPairwiseRegistrar {
     private var previousDescriptors: Mat? = null
     private var previousWidth = 0
     private var previousHeight = 0
+    private var previousFrameName: String? = null
 
     fun reset() = synchronized(lock) {
         previousDescriptors?.release()
@@ -37,9 +38,10 @@ object MinimapPairwiseRegistrar {
         previousKeypoints = null
         previousWidth = 0
         previousHeight = 0
+        previousFrameName = null
     }
 
-    fun observe(gray: Mat): Map<String, Any?> = synchronized(lock) {
+    fun observe(gray: Mat, currentFrameName: String? = null): Map<String, Any?> = synchronized(lock) {
         if (gray.empty() || gray.channels() != 1) {
             reset()
             return@synchronized mapOf(
@@ -56,7 +58,7 @@ object MinimapPairwiseRegistrar {
             orb.detectAndCompute(gray, emptyMask, keypoints, descriptors)
             val currentPoints = keypoints.toArray()
             if (descriptors.empty() || currentPoints.isEmpty()) {
-                replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
+                replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
                 return@synchronized mapOf(
                     "status" to "registration_unavailable",
                     "reason" to "NO_FEATURE_DESCRIPTORS",
@@ -67,8 +69,9 @@ object MinimapPairwiseRegistrar {
 
             val oldDescriptors = previousDescriptors
             val oldPoints = previousKeypoints
+            val sourceFrameName = previousFrameName
             if (oldDescriptors == null || oldPoints == null) {
-                replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
+                replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
                 return@synchronized mapOf(
                     "status" to "registration_warmup",
                     "reason" to "FIRST_CONFIRMED_FRAME",
@@ -79,7 +82,7 @@ object MinimapPairwiseRegistrar {
             if (previousWidth != gray.cols() || previousHeight != gray.rows()) {
                 val oldWidth = previousWidth
                 val oldHeight = previousHeight
-                replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
+                replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
                 return@synchronized mapOf(
                     "status" to "registration_rejected",
                     "reason" to "VIEWPORT_DIMENSIONS_CHANGED",
@@ -92,6 +95,7 @@ object MinimapPairwiseRegistrar {
             val pairs = ArrayList<MatOfDMatch>()
             val fromPoints = ArrayList<org.opencv.core.Point>()
             val toPoints = ArrayList<org.opencv.core.Point>()
+            val correspondenceRecords = ArrayList<MutableList<Double>>()
             val from = MatOfPoint2f()
             val to = MatOfPoint2f()
             val inlierMask = Mat()
@@ -108,14 +112,22 @@ object MinimapPairwiseRegistrar {
                         if (match.queryIdx in oldPoints.indices && match.trainIdx in currentPoints.indices) {
                             fromPoints.add(oldPoints[match.queryIdx].pt)
                             toPoints.add(currentPoints[match.trainIdx].pt)
+                            correspondenceRecords.add(mutableListOf(
+                                oldPoints[match.queryIdx].pt.x,
+                                oldPoints[match.queryIdx].pt.y,
+                                currentPoints[match.trainIdx].pt.x,
+                                currentPoints[match.trainIdx].pt.y,
+                                0.0,
+                                match.distance.toDouble()
+                            ))
                             goodMatches++
                         }
                     }
                 }
 
                 if (goodMatches < 3) {
-                    replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
-                    return@synchronized rejected("TOO_FEW_RATIO_TEST_MATCHES", currentPoints.size, goodMatches)
+                    replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
+                    return@synchronized rejected("TOO_FEW_RATIO_TEST_MATCHES", currentPoints.size, goodMatches, sourceFrameName, currentFrameName)
                 }
 
                 from.fromList(fromPoints)
@@ -129,8 +141,8 @@ object MinimapPairwiseRegistrar {
                 estimated.copyTo(transform)
                 estimated.release()
                 if (transform.empty() || transform.rows() != 2 || transform.cols() != 3) {
-                    replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
-                    return@synchronized rejected("RANSAC_TRANSFORM_UNAVAILABLE", currentPoints.size, goodMatches)
+                    replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
+                    return@synchronized rejected("RANSAC_TRANSFORM_UNAVAILABLE", currentPoints.size, goodMatches, sourceFrameName, currentFrameName)
                 }
 
                 val a = transform.get(0, 0)?.firstOrNull()
@@ -138,8 +150,8 @@ object MinimapPairwiseRegistrar {
                 val tx = transform.get(0, 2)?.firstOrNull()
                 val ty = transform.get(1, 2)?.firstOrNull()
                 if (a == null || b == null || tx == null || ty == null) {
-                    replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
-                    return@synchronized rejected("INVALID_TRANSFORM_MATRIX", currentPoints.size, goodMatches)
+                    replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
+                    return@synchronized rejected("INVALID_TRANSFORM_MATRIX", currentPoints.size, goodMatches, sourceFrameName, currentFrameName)
                 }
                 val scale = sqrt(a * a + b * b)
                 val rotation = Math.toDegrees(atan2(b, a))
@@ -159,6 +171,9 @@ object MinimapPairwiseRegistrar {
                     if (inlierCorrespondences.size < 120) {
                         inlierCorrespondences.add(listOf(point.x, point.y, target.x, target.y))
                     }
+                }
+                for (index in correspondenceRecords.indices) {
+                    correspondenceRecords[index][4] = if (inlierMask.get(index, 0)?.firstOrNull()?.toInt() == 1) 1.0 else 0.0
                 }
                 val medianError = median(residuals)
                 val ratio = if (goodMatches == 0) 0.0 else inlierCount.toDouble() / goodMatches
@@ -195,6 +210,8 @@ object MinimapPairwiseRegistrar {
                     "reason" to decision.reason,
                     "estimator" to "ORB_BF_HAMMING_RATIO_RANSAC_PARTIAL_AFFINE",
                     "reference_frame_relation" to "IMMEDIATELY_PREVIOUS_CONFIRMED_MINIMAP_FRAME",
+                    "source_frame" to (sourceFrameName ?: ""),
+                    "target_frame" to (currentFrameName ?: ""),
                     "transform_direction" to "PREVIOUS_VIEWPORT_TO_CURRENT_VIEWPORT",
                     "previous_keypoints" to oldPoints.size,
                     "current_keypoints" to currentPoints.size,
@@ -208,6 +225,9 @@ object MinimapPairwiseRegistrar {
                     "median_reprojection_error_px" to medianError,
                     "inlier_correspondences_sample" to inlierCorrespondences,
                     "inlier_correspondences_sample_limit" to 120,
+                    "pairwise_correspondences_sample" to sampleCorrespondences(correspondenceRecords, 200),
+                    "pairwise_correspondences_sample_columns" to listOf("source_x", "source_y", "target_x", "target_y", "ransac_inlier", "descriptor_distance"),
+                    "pairwise_correspondences_sample_limit" to 200,
                     "scale" to scale,
                     "rotation_degrees" to rotation,
                     "translation_x_px" to tx,
@@ -220,7 +240,7 @@ object MinimapPairwiseRegistrar {
                     "same_display_mode_basis" to "CONSECUTIVE_CONFIRMED_MINIMAP_FRAMES",
                     "world_map_merge_allowed" to false
                 )
-                replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows())
+                replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
                 return@synchronized result
             } finally {
                 pairs.forEach { it.release() }
@@ -247,7 +267,8 @@ object MinimapPairwiseRegistrar {
         keypoints: Array<org.opencv.core.KeyPoint>,
         descriptors: Mat,
         width: Int,
-        height: Int
+        height: Int,
+        frameName: String?
     ) {
         previousDescriptors?.release()
         if (descriptors.empty() || keypoints.isEmpty()) {
@@ -259,15 +280,23 @@ object MinimapPairwiseRegistrar {
         }
         previousWidth = width
         previousHeight = height
+        previousFrameName = frameName
     }
 
-    private fun rejected(reason: String, keypoints: Int, matches: Int) = mapOf(
+    private fun rejected(reason: String, keypoints: Int, matches: Int, sourceFrame: String?, targetFrame: String?) = mapOf(
+        "source_frame" to (sourceFrame ?: ""),
+        "target_frame" to (targetFrame ?: ""),
         "status" to "registration_rejected",
         "reason" to reason,
         "current_keypoints" to keypoints,
         "ratio_test_matches" to matches,
         "world_map_merge_allowed" to false
     )
+
+    private fun sampleCorrespondences(records: List<List<Double>>, limit: Int): List<List<Double>> {
+        if (records.size <= limit) return records
+        return (0 until limit).map { index -> records[(index.toLong() * (records.size - 1) / (limit - 1)).toInt()] }
+    }
 
     private fun median(values: List<Double>): Double {
         if (values.isEmpty()) return Double.POSITIVE_INFINITY

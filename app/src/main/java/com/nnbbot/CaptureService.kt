@@ -279,7 +279,7 @@ class CaptureService : Service() {
             }
             getSharedPreferences("runtime", MODE_PRIVATE).edit().putString("capture_health", "OK").apply()
 
-            val result = MinimapAnalyzer.analyze(bitmap)
+            val result = MinimapAnalyzer.analyze(bitmap, savedFile.name)
             DiagnosticStore.recordAnalysis(result)
             val observationsBefore = engine.snapshot.mapObservations
             engine.onFrame(result)

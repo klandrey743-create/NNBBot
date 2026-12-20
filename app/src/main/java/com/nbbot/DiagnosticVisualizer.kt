@@ -1,6 +1,7 @@
 package com.nbbot
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -117,6 +118,8 @@ object DiagnosticVisualizer {
                 .put("map_kind", "CURRENT_FRAME_GEOMETRY_CANDIDATE")
                 .put("world_map_ready", false)
                 .put("world_map_registration", "SINGLE_FRAME_ONLY_PAN_ZOOM_NOT_REGISTERED")
+            val pairwiseAuditFile = createPairwiseAuditImage(session, cropFile, analysis)
+            details.put("pairwise_visual_audit", pairwiseAuditFile?.relativeTo(session)?.path ?: "")
             detailsFile.writeText(details.toString(2))
 
             mapOf(
@@ -138,6 +141,101 @@ object DiagnosticVisualizer {
                 "error" to t.javaClass.simpleName,
                 "message" to (t.message ?: "")
             )
+        }
+    }
+
+    /**
+     * Creates an offline-only side-by-side audit. Green lines are RANSAC inliers;
+     * red lines are Lowe-ratio matches rejected by RANSAC. This never alters game frames.
+     */
+    private fun createPairwiseAuditImage(
+        session: File,
+        currentCropFile: File,
+        analysis: Map<String, Any?>
+    ): File? {
+        val registration = analysis["registration"] as? Map<*, *> ?: return null
+        val sourceName = registration["source_frame"] as? String ?: return null
+        val targetName = registration["target_frame"] as? String ?: return null
+        if (sourceName.isBlank() || targetName.isBlank() || sourceName == targetName) return null
+        val records = registration["pairwise_correspondences_sample"] as? List<*> ?: return null
+        if (records.isEmpty()) return null
+        val previousFile = File(session, "frames/minimap/$sourceName")
+        if (!previousFile.isFile || !currentCropFile.isFile) return null
+        val previous = BitmapFactory.decodeFile(previousFile.absolutePath) ?: return null
+        val current = BitmapFactory.decodeFile(currentCropFile.absolutePath) ?: run {
+            previous.recycle()
+            return null
+        }
+        try {
+            if (previous.width != current.width || previous.height != current.height) return null
+            val header = 30
+            val panelWidth = previous.width
+            val panelHeight = previous.height
+            val output = Bitmap.createBitmap(panelWidth * 2, panelHeight + header, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(output)
+            canvas.drawColor(Color.BLACK)
+            val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 12f
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            }
+            canvas.drawText("SOURCE: $sourceName", 5f, 19f, text)
+            canvas.drawText("TARGET: $targetName", panelWidth + 5f, 19f, text)
+            canvas.drawBitmap(previous, 0f, header.toFloat(), null)
+            canvas.drawBitmap(current, panelWidth.toFloat(), header.toFloat(), null)
+
+            val content = analysis["content_roi_in_minimap_crop"] as? List<*> ?: listOf(0, 0, 0, 0)
+            val offsetX = (content.getOrNull(0) as? Number)?.toFloat() ?: 0f
+            val offsetY = (content.getOrNull(1) as? Number)?.toFloat() ?: 0f
+            val inlierPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.GREEN
+                strokeWidth = 1.1f
+                style = Paint.Style.STROKE
+            }
+            val outlierPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.RED
+                strokeWidth = 0.8f
+                style = Paint.Style.STROKE
+            }
+            val pointPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+            var inliers = 0
+            var outliers = 0
+            records.forEach { raw ->
+                val values = raw as? List<*> ?: return@forEach
+                if (values.size < 6) return@forEach
+                val sx = (values[0] as? Number)?.toFloat() ?: return@forEach
+                val sy = (values[1] as? Number)?.toFloat() ?: return@forEach
+                val tx = (values[2] as? Number)?.toFloat() ?: return@forEach
+                val ty = (values[3] as? Number)?.toFloat() ?: return@forEach
+                val isInlier = ((values[4] as? Number)?.toDouble() ?: 0.0) >= 0.5
+                val x1 = offsetX + sx
+                val y1 = header + offsetY + sy
+                val x2 = panelWidth + offsetX + tx
+                val y2 = header + offsetY + ty
+                canvas.drawLine(x1, y1, x2, y2, if (isInlier) inlierPaint else outlierPaint)
+                pointPaint.color = if (isInlier) Color.GREEN else Color.RED
+                canvas.drawCircle(x1, y1, 2f, pointPaint)
+                canvas.drawCircle(x2, y2, 2f, pointPaint)
+                if (isInlier) inliers++ else outliers++
+            }
+            val legend = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 10f }
+            canvas.drawRect(5f, 5f, 17f, 8f, inlierPaint)
+            canvas.drawText("INLIER $inliers", 21f, 11f, legend)
+            canvas.drawRect(110f, 5f, 122f, 8f, outlierPaint)
+            canvas.drawText("RANSAC OUTLIER $outliers", 126f, 11f, legend)
+
+            val targetStem = currentCropFile.nameWithoutExtension
+            val outputFile = File(session, "frames/bot_map/pairwise_audit_$targetStem.jpg")
+            FileOutputStream(outputFile).use {
+                if (!output.compress(Bitmap.CompressFormat.JPEG, 90, it)) {
+                    throw IllegalStateException("pairwise_audit_compress_failed")
+                }
+            }
+            output.recycle()
+            return outputFile
+        } finally {
+            previous.recycle()
+            current.recycle()
         }
     }
 

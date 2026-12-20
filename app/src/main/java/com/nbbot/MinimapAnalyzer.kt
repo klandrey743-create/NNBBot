@@ -30,7 +30,7 @@ object MinimapAnalyzer {
     private const val CONTENT_BOTTOM_REFERENCE = 28.0
 
     @Synchronized
-    fun analyze(bitmap: Bitmap): Map<String, Any?> {
+    fun analyze(bitmap: Bitmap, sourceFrameName: String? = null): Map<String, Any?> {
         if (!OpenCVLoader.initLocal()) {
             MinimapPairwiseRegistrar.reset()
             return mapOf(
@@ -106,7 +106,7 @@ object MinimapAnalyzer {
                 val area = (contentWidth * contentHeight).toDouble().coerceAtLeast(1.0)
                 val geometry = MinimapGeometryExtractor.extract(contentRegion)
                 Core.extractChannel(contentRegion, registrationGray, 2)
-                val registration = MinimapPairwiseRegistrar.observe(registrationGray)
+                val registration = MinimapPairwiseRegistrar.observe(registrationGray, sourceFrameName)
                 return common + mapOf(
                     "status" to "features_extracted",
                     "content_roi_in_minimap_crop" to contentBounds,

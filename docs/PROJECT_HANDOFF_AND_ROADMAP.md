@@ -260,3 +260,13 @@ CI run #180 прошёл успешно: unit tests, lint и development APK bui
 3. Extend the session audit only if needed after inspecting real session schema and runtime; avoid inventing synthetic confidence scores.
 4. Prepare an offline frame-pair audit workflow that displays ORB inliers and estimated transform against the exact original frames.
 5. Keep the bot OBSERVE-only until map registration is validated across zoom, pan, overlays and level transitions.
+
+## 19. Pairwise visual audit evidence (20.12.2026)
+
+- The capture pipeline passes the saved frame filename into MinimapAnalyzer and MinimapPairwiseRegistrar.
+- Each pairwise record identifies source and target frame files. A deterministic sample (up to 200) of Lowe-ratio matches stores source/target viewport coordinates, RANSAC inlier flag and descriptor distance.
+- DiagnosticVisualizer writes a side-by-side minimap image for pairs with saved source/target crops: green = RANSAC inlier, red = ratio-test match rejected by RANSAC. It is an offline diagnostic artifact only.
+- The 20.12 session predates this instrumentation (its frame JSON schema has no pairwise registration data); it cannot validate the new renderer. A fresh device session is required.
+- Do not treat the sample as all raw descriptor matches: it contains Lowe-ratio survivors, with RANSAC inliers/outliers distinguished. Lowe-ratio rejects are not yet visualized.
+- Main-branch CI after PR #13 merge still needs a fresh confirmation. PR CI passed before merge.
+- `world_map_ready=false`, `world_map_merge_allowed=false`, and OBSERVE-only behavior remain unchanged.

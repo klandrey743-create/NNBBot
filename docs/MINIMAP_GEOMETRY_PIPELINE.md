@@ -48,7 +48,9 @@ A preliminary offline run over the 18.12 recording sampled at about 1.8-second i
 
 The quality gate also rejects transforms whose inliers are concentrated in too few cells of a 4×4 grid (at least four occupied cells spanning at least two rows and two columns are required). This reduces the chance that a small UI detail or local texture patch dominates an otherwise numerically plausible fit. The threshold is a conservative heuristic and must be calibrated against labeled device frames.
 
-The estimator is diagnostic-only. It does not warp images, update ExplorationMap, fuse observations, localize the player or authorize navigation. Even an accepted pair remains a candidate requiring independent validation. The next implementation must compare these outputs against labeled frame pairs and fresh device diagnostics before any transform can be trusted.
+The estimator is diagnostic-only. It does not warp images, update ExplorationMap, fuse observations, localize the player or authorize navigation. Even an accepted pair remains a candidate requiring independent validation.
+
+DiagnosticExporter now writes registration_audit.json for each exported session. It lists per-frame status/reason and transform metrics, and aggregates status/reason counts plus min/median/max metrics for accepted diagnostic candidates. The report deliberately keeps pairwise registration separate from global map registration: world_map_ready=false and world_map_merge_allowed=false. The audit makes it possible to assess an entire session instead of cherry-picking successful frame pairs, but it is not a substitute for labeled ground truth.
 
 ## Next engineering milestones
 
@@ -56,10 +58,12 @@ The estimator is diagnostic-only. It does not warp images, update ExplorationMap
 2. Separate solid floor, diagonal hatching, walls and unknown background.
 3. Distinguish currently bright/visible regions from dim previously explored regions using temporal evidence, not a single brightness threshold.
 4. Detect the player marker and other marker types with temporal tracking and confidence.
-5. Implement pairwise feature matching and transform estimation; emit evidence metrics and reject weak pairs through the quality gate.
-6. Validate transform estimates on stable same-mode frames and transitions; only later consider a registered map layer.
-7. Convert validated geometry to room polygons, corridor centerlines and a connectivity graph.
-8. Test pathfinding on offline maps before any touch automation.
+5. Validate pairwise estimates against manually labeled frame pairs and fresh device sessions; use registration_audit.json to quantify candidate/rejected rates and failure reasons.
+6. Improve display-mode classification so overlays, menus, map transitions and actual minimap frames are not treated as equivalent.
+7. Add a frame-pair visual audit showing source/target keypoints, inliers, rejected matches and estimated transform; do not warp or fuse maps yet.
+8. Only after independent validation, design a graph of registered frame relationships and test loop consistency before creating any global map layer.
+9. Convert validated geometry to room polygons, corridor centerlines and a connectivity graph.
+10. Test pathfinding on offline maps before any touch automation.
 
 ## Safety state
 

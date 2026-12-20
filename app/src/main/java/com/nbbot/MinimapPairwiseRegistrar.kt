@@ -314,7 +314,8 @@ object MinimapPairwiseRegistrar {
         "status" to "registration_rejected",
         "reason" to reason,
         "current_keypoints" to keypoints,
-        "ratio_test_matches" to matches,
+        "ratio_test_matches" to ratioMatches,
+        "mutual_matches" to mutualMatches,
         "world_map_merge_allowed" to false
     )
 

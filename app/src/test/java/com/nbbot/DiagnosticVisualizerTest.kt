@@ -15,6 +15,14 @@ class DiagnosticVisualizerTest {
     }
 
     @Test
+    fun translatesComponentBoundsFromContentRoiIntoMinimapCrop() {
+        assertEquals(
+            listOf(43f, 101f, 55f, 119f),
+            DiagnosticVisualizer.componentBoundsInCrop(5f, 5f, 12f, 18f, 38f, 96f)
+        )
+    }
+
+    @Test
     fun rejectsFrameOutsideExpectedOriginalDirectory() {
         val sourceFrame = File("/tmp/diagnostics/session-1/frames/minimap/frame_1_100.jpg")
 

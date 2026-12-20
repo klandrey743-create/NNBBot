@@ -49,6 +49,7 @@ object DiagnosticVisualizer {
             val detailsFile = File(botMapDir, "$stem.json")
             val mapStateFile = File(botMapDir, "map_state.png")
             val frameMapStateFile = File(botMapDir, "${stem}_map.png")
+            val snapshotFresh = mapSnapshot["snapshot_matches_source_frame"] == true
 
             val crop = Bitmap.createBitmap(screen, x, y, width, height)
             try {
@@ -73,21 +74,23 @@ object DiagnosticVisualizer {
                 crop.recycle()
             }
 
-            val mapBitmap = renderMapSnapshot(mapSnapshot)
-                ?: throw IllegalStateException("bot_map_state_unavailable")
-            try {
-                FileOutputStream(mapStateFile).use {
-                    if (!mapBitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) {
-                        throw IllegalStateException("bot_map_state_compress_failed")
+            if (snapshotFresh) {
+                val mapBitmap = renderMapSnapshot(mapSnapshot)
+                    ?: throw IllegalStateException("bot_map_state_unavailable")
+                try {
+                    FileOutputStream(mapStateFile).use {
+                        if (!mapBitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) {
+                            throw IllegalStateException("bot_map_state_compress_failed")
+                        }
                     }
-                }
-                FileOutputStream(frameMapStateFile).use {
-                    if (!mapBitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) {
-                        throw IllegalStateException("bot_map_frame_state_compress_failed")
+                    FileOutputStream(frameMapStateFile).use {
+                        if (!mapBitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) {
+                            throw IllegalStateException("bot_map_frame_state_compress_failed")
+                        }
                     }
+                } finally {
+                    mapBitmap.recycle()
                 }
-            } finally {
-                mapBitmap.recycle()
             }
 
             val geometry = analysis["geometry"] as? Map<*, *> ?: emptyMap<String, Any>()
@@ -97,7 +100,9 @@ object DiagnosticVisualizer {
                 .put("minimap_crop", "frames/minimap/${cropFile.name}")
                 .put("bot_map_visualization", "frames/bot_map/${overlayFile.name}")
                 .put("bot_map_state_image", "frames/bot_map/${mapStateFile.name}")
-                .put("bot_map_frame_state_image", "frames/bot_map/${frameMapStateFile.name}")
+                .put("bot_map_frame_state_image", if (snapshotFresh) "frames/bot_map/${frameMapStateFile.name}" else "")
+                .put("map_snapshot_fresh_for_source_frame", snapshotFresh)
+                .put("map_snapshot_source_frame", mapSnapshot["source_frame"]?.toString() ?: "")
                 .put("source_resolution_px", JSONArray().put(screen.width).put(screen.height))
                 .put("roi_px", JSONArray().put(x).put(y).put(width).put(height))
                 .put("roi_normalized", JSONArray(analysis["roi_normalized"] as? Collection<*> ?: emptyList<Any>()))
@@ -119,10 +124,11 @@ object DiagnosticVisualizer {
                 "minimap_crop" to "frames/minimap/${cropFile.name}",
                 "bot_map_visualization" to "frames/bot_map/${overlayFile.name}",
                 "bot_map_state_image" to "frames/bot_map/${mapStateFile.name}",
-                "bot_map_frame_state_image" to "frames/bot_map/${frameMapStateFile.name}",
+                "bot_map_frame_state_image" to if (snapshotFresh) "frames/bot_map/${frameMapStateFile.name}" else "",
+                "map_snapshot_fresh_for_source_frame" to snapshotFresh,
                 "details_json" to "frames/bot_map/${detailsFile.name}",
                 "roi_px" to listOf(x, y, width, height),
-                "map_kind" to "CURRENT_FRAME_SEMANTIC_CANDIDATE"
+                "map_kind" to "CURRENT_FRAME_GEOMETRY_CANDIDATE"
             )
         } catch (t: Throwable) {
             mapOf(
@@ -202,9 +208,9 @@ object DiagnosticVisualizer {
         drawHatchingMask(canvas, bitmap, analysis)
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f }
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        drawComponents(canvas, bitmap, analysis["red_components"], Color.RED, stroke, fill)
-        drawComponents(canvas, bitmap, analysis["cyan_components"], Color.CYAN, stroke, fill)
-        drawComponents(canvas, bitmap, analysis["yellow_components"], Color.YELLOW, stroke, fill)
+        drawComponents(canvas, bitmap, analysis["red_components"], analysis, Color.RED, stroke, fill)
+        drawComponents(canvas, bitmap, analysis["cyan_components"], analysis, Color.CYAN, stroke, fill)
+        drawComponents(canvas, bitmap, analysis["yellow_components"], analysis, Color.YELLOW, stroke, fill)
         val banner = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(190, 0, 0, 0) }
         val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 8f }
         canvas.drawRect(0f, 0f, bitmap.width.toFloat(), 19f, banner)
@@ -264,15 +270,33 @@ object DiagnosticVisualizer {
         }
     }
 
+    internal fun componentBoundsInCrop(
+        left: Float, top: Float, width: Float, height: Float,
+        contentOffsetX: Float, contentOffsetY: Float
+    ): List<Float> = listOf(
+        contentOffsetX + left,
+        contentOffsetY + top,
+        contentOffsetX + left + width,
+        contentOffsetY + top + height
+    )
+
     private fun drawComponents(
         canvas: Canvas,
         bitmap: Bitmap,
         raw: Any?,
+        analysis: Map<String, Any?>,
         color: Int,
         stroke: Paint,
         fill: Paint
     ) {
         val components = raw as? List<*> ?: return
+        val content = analysis["content_roi_in_minimap_crop"] as? List<*> ?: listOf(0, 0, bitmap.width, bitmap.height)
+        if (content.size != 4) return
+        val offsetX = (content[0] as? Number)?.toFloat() ?: 0f
+        val offsetY = (content[1] as? Number)?.toFloat() ?: 0f
+        val contentWidth = (content[2] as? Number)?.toFloat() ?: bitmap.width.toFloat()
+        val contentHeight = (content[3] as? Number)?.toFloat() ?: bitmap.height.toFloat()
+        if (contentWidth <= 0f || contentHeight <= 0f) return
         stroke.color = color
         fill.color = color
         components.forEach { item ->
@@ -281,13 +305,15 @@ object DiagnosticVisualizer {
             val top = (feature["top"] as? Number)?.toFloat() ?: return@forEach
             val width = (feature["width"] as? Number)?.toFloat() ?: return@forEach
             val height = (feature["height"] as? Number)?.toFloat() ?: return@forEach
-            val centerX = ((feature["x"] as? Number)?.toFloat() ?: 0f) * bitmap.width
-            val centerY = ((feature["y"] as? Number)?.toFloat() ?: 0f) * bitmap.height
+            // Components are measured in the inner content ROI; translate to crop coordinates.
+            val centerX = offsetX + (((feature["x"] as? Number)?.toFloat() ?: 0f) * contentWidth)
+            val centerY = offsetY + (((feature["y"] as? Number)?.toFloat() ?: 0f) * contentHeight)
+            val bounds = componentBoundsInCrop(left, top, width, height, offsetX, offsetY)
             canvas.drawRect(RectF(
-                left.coerceIn(0f, bitmap.width.toFloat()),
-                top.coerceIn(0f, bitmap.height.toFloat()),
-                (left + width).coerceIn(0f, bitmap.width.toFloat()),
-                (top + height).coerceIn(0f, bitmap.height.toFloat())
+                bounds[0].coerceIn(0f, bitmap.width.toFloat()),
+                bounds[1].coerceIn(0f, bitmap.height.toFloat()),
+                bounds[2].coerceIn(0f, bitmap.width.toFloat()),
+                bounds[3].coerceIn(0f, bitmap.height.toFloat())
             ), stroke)
             canvas.drawCircle(centerX, centerY, 3.5f, fill)
         }

@@ -181,7 +181,7 @@ object MinimapGeometryExtractor {
                 "candidate_area_fraction" to occupiedCells.toDouble() / (GRID_SIZE * GRID_SIZE),
                 "bright_candidate_fraction" to if (candidatePixels == 0) 0.0
                     else brightPixels.toDouble() / candidatePixels,
-                "registration_status" to "FIXED_VIEWPORT_ONLY_AUTO_ZOOM_NOT_REGISTERED"
+                "registration_status" to "SINGLE_FRAME_ONLY_PAN_ZOOM_NOT_REGISTERED"
             ) + hatching
         } finally {
             viewport.release()

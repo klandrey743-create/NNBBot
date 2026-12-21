@@ -79,6 +79,22 @@ class MinimapAnchorChainStateTest {
         assertFalse(next["world_map_ready"] as Boolean)
     }
 
+    @Test fun nonFiniteComposedTransformReanchorsAtCurrentFrame() {
+        val state = MinimapAnchorChainState()
+        val extreme = MinimapTransformChainAudit.Affine2x3(
+            1.0e200, 0.0, 0.0,
+            0.0, 1.0e200, 0.0
+        )
+        state.begin("frame-1", 259, 258)
+        state.acceptEdge("frame-1", "frame-2", extreme, 259, 258)
+        val result = state.acceptEdge("frame-2", "frame-3", extreme, 259, 258)
+
+        assertEquals("chain_reanchored", result["status"])
+        assertEquals("NON_FINITE_COMPOSED_TRANSFORM", result["reason"])
+        assertEquals("frame-3", result["anchor_frame"])
+        assertEquals(0, result["edge_count"])
+    }
+
     @Test fun dimensionChangeReanchorsAtCurrentFrame() {
         val state = MinimapAnchorChainState()
         state.begin("frame-1", 259, 258)

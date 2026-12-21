@@ -117,6 +117,7 @@ object MinimapPairwiseRegistrar {
             val to = MatOfPoint2f()
             val inlierMask = Mat()
             val transform = Mat()
+            var estimatedTransform: Mat? = null
             try {
                 matcher.knnMatch(oldDescriptors, descriptors, pairs, 2)
                 matcher.knnMatch(descriptors, oldDescriptors, reversePairs, 2)
@@ -174,8 +175,8 @@ object MinimapPairwiseRegistrar {
                     RANSAC_MAX_ITERATIONS, RANSAC_CONFIDENCE,
                     RANSAC_REFINE_ITERATIONS
                 )
+                estimatedTransform = estimated
                 estimated.copyTo(transform)
-                estimated.release()
                 if (transform.empty() || transform.rows() != 2 || transform.cols() != 3) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
                     anchorChainState.reset()
@@ -241,7 +242,8 @@ object MinimapPairwiseRegistrar {
                     rotationDegrees = rotation,
                     translationXpx = tx,
                     translationYpx = ty,
-                    sameDisplayMode = true,
+                    sameDisplayMode = false,
+                    displayModeEvidenceAvailable = false,
                     inlierGridCellCount = inlierGridCells.size,
                     inlierGridColumnCount = inlierGridColumns.size,
                     inlierGridRowCount = inlierGridRows.size
@@ -312,7 +314,8 @@ object MinimapPairwiseRegistrar {
                         listOf(b, a, ty)
                     ),
                     "accepted_for_diagnostics" to decision.acceptedForDiagnostics,
-                    "same_display_mode_basis" to "CONSECUTIVE_CONFIRMED_MINIMAP_FRAMES",
+                    "display_mode_evidence_available" to false,
+                    "same_display_mode_basis" to "UNVERIFIED_NO_INDEPENDENT_MODE_CLASSIFIER",
                     "world_map_merge_allowed" to false
                 )
                 if (!decision.acceptedForDiagnostics) {
@@ -329,6 +332,7 @@ object MinimapPairwiseRegistrar {
                 to.release()
                 inlierMask.release()
                 transform.release()
+                estimatedTransform?.release()
             }
         } catch (t: Throwable) {
             reset()
@@ -454,7 +458,8 @@ object MinimapPairwiseRegistrar {
                 rotationDegrees = rotation,
                 translationXpx = tx,
                 translationYpx = ty,
-                sameDisplayMode = true,
+                sameDisplayMode = false,
+                displayModeEvidenceAvailable = false,
                 inlierGridCellCount = cells.size,
                 inlierGridColumnCount = columns.size,
                 inlierGridRowCount = rows.size

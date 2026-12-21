@@ -11,12 +11,14 @@
 
 ## One-time GitHub setup
 
-1. Open repository klandrey743-create/NNBBot.
-2. Open Settings -> Secrets and variables -> Actions.
-3. Under Repository secrets, choose New repository secret.
-4. Name it ANDROID_SIGNING_BUNDLE.
-5. Paste the complete contents of the separately supplied file ANDROID_SIGNING_BUNDLE.txt into Secret.
-6. Save it. Never commit the bundle or JKS file to the repository or publish them as an artifact.
+1. On a trusted computer with JDK 17 or newer installed, run `python3 tools/create_signing_bundle.py` from a local clone of this repository. The script creates a new PKCS12 keystore and an `ANDROID_SIGNING_BUNDLE.txt` payload locally; it does not upload or print the private material.
+2. Securely back up both generated files in at least one separate, protected location. The keystore is the irreplaceable signing identity; the text bundle contains the keystore plus its passwords.
+3. Open repository klandrey743-create/NNBBot.
+4. Open Settings -> Secrets and variables -> Actions.
+5. Under Repository secrets, choose New repository secret.
+6. Name it ANDROID_SIGNING_BUNDLE.
+7. Paste the complete contents of the generated `ANDROID_SIGNING_BUNDLE.txt` into Secret and save it.
+8. Never commit either generated file, attach it to an issue, or send it in chat.
 
 The bundle contains the private signing key and its passwords. Keep an offline backup in a secure place. Losing this key means future APKs cannot update installations signed with it.
 
@@ -24,7 +26,7 @@ The bundle contains the private signing key and its passwords. Keep an offline b
 
 The APK currently published was signed using a temporary GitHub runner debug key. Its private key was not retained, so Android cannot accept the new permanent signature as an in-place update.
 
-Export any diagnostic data that should be kept. Then uninstall the old app once and install the first signed Release APK. Its application ID remains com.nbbot.debug. Every later release can install over that copy without uninstalling.
+Before uninstalling, upload every diagnostic session you need to keep to the private diagnostics repository and verify that the upload completed. Android uninstall removes the app's local files and its Android Keystore encryption key; the locally stored GitHub upload token therefore cannot be recovered and must be configured again after reinstall. Then uninstall the old app once and install the first signed Release APK. Its application ID remains com.nbbot.debug. Every later release can install over that copy without uninstalling.
 
 ## How in-app updates work
 
@@ -39,3 +41,11 @@ Android normally requires user confirmation for this type of installation. The a
 ## CI sequence
 
 The quality job runs unit tests and lint. The APK job depends on it, so no release APK is assembled or published unless both pass. Pull requests build only the development APK. A signed user release is published only on pushes to main or manual workflow runs on main.
+
+## One-time signing-key transition gate
+
+The release workflow compares the candidate APK signing certificate with the latest published APK. A mismatch fails closed by default.
+
+For the one-time transition described above, an authorized repository maintainer must manually run the `Android CI` workflow on `main` and explicitly set `allow_signing_key_migration=true`. This is not a normal update path: devices with the old certificate must uninstall the old app and install the first APK signed by the permanent key. Do not use this option for routine releases.
+
+After that first permanent-key release, leave the option false. The workflow will require exact signing-certificate continuity for every subsequent release.

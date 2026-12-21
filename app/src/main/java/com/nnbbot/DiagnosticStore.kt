@@ -47,15 +47,22 @@ object DiagnosticStore {
 
     @Synchronized fun event(type: String, data: Map<String, Any?> = emptyMap()) {
         if (!initialized || frozenForExport) return
-        val dir = directory ?: File(app.filesDir, "diagnostics/bootstrap").apply { mkdirs() }
-        dir.mkdirs()
-        val number = sequence.incrementAndGet()
-        val json = JSONObject().put("schema_version", 1)
-            .put("event_id", "evt-$number").put("sequence_no", number)
-            .put("timestamp_utc", utcNow())
-            .put("elapsed_ms", if (startElapsed == 0L) 0 else SystemClock.elapsedRealtime() - startElapsed)
-            .put("module", "NNBBot").put("event_type", type).put("data", JSONObject(data))
-        FileOutputStream(File(dir, "events.jsonl"), true).bufferedWriter().use { writer -> writer.append(json.toString()); writer.newLine() }
+        try {
+            val dir = directory ?: File(app.filesDir, "diagnostics/bootstrap").apply { mkdirs() }
+            dir.mkdirs()
+            val number = sequence.incrementAndGet()
+            val json = JSONObject().put("schema_version", 1)
+                .put("event_id", "evt-$number").put("sequence_no", number)
+                .put("timestamp_utc", utcNow())
+                .put("elapsed_ms", if (startElapsed == 0L) 0 else SystemClock.elapsedRealtime() - startElapsed)
+                .put("module", "NNBBot").put("event_type", type).put("data", JSONObject(data))
+            FileOutputStream(File(dir, "events.jsonl"), true).bufferedWriter().use { writer ->
+                writer.append(json.toString())
+                writer.newLine()
+            }
+        } catch (_: Exception) {
+            // Diagnostic logging must never terminate the capture/analysis worker.
+        }
     }
 
     @Synchronized fun recordFrame(bitmap: Bitmap, elapsed: Long): File? {
@@ -64,21 +71,39 @@ object DiagnosticStore {
         val frames = File(dir, "frames/original").apply { mkdirs() }
         val frameNumber = frameSequence.incrementAndGet()
         val file = File(frames, "frame_${frameNumber}_${elapsed}.jpg")
-        val compressed = FileOutputStream(file).use {
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 82, it)
+        val temporary = File(frames, "${file.name}.tmp")
+        temporary.delete()
+        val compressed = try {
+            FileOutputStream(temporary).use {
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 82, it)
+            }
+        } catch (t: Throwable) {
+            temporary.delete()
+            throw t
         }
-        if (!compressed || !file.exists() || file.length() <= 0L) {
-            file.delete()
+        if (!compressed || !temporary.isFile || temporary.length() <= 0L ||
+            !commitFrameTempFile(temporary, file)
+        ) {
+            temporary.delete()
             return null
         }
-        trimFrames(frames)
-        event("frame_saved", mapOf(
-            "file" to file.relativeTo(dir).path,
-            "width" to bitmap.width,
-            "height" to bitmap.height,
-            "bytes" to file.length()
-        ))
+        // Housekeeping or event-log failures must not turn a successfully committed
+        // frame into an uncounted partial failure.
+        try { trimFrames(frames) } catch (_: Exception) {}
+        try {
+            event("frame_saved", mapOf(
+                "file" to file.relativeTo(dir).path,
+                "width" to bitmap.width,
+                "height" to bitmap.height,
+                "bytes" to file.length()
+            ))
+        } catch (_: Exception) {}
         return file
+    }
+
+    internal fun commitFrameTempFile(temporary: File, target: File): Boolean {
+        if (!temporary.isFile || target.exists()) return false
+        return temporary.renameTo(target)
     }
 
     private fun trimFrames(directory: File) {

@@ -15,6 +15,7 @@ class MinimapRegistrationQualityGateTest {
         dx: Double = 12.0,
         dy: Double = -8.0,
         sameMode: Boolean = true,
+        modeEvidenceAvailable: Boolean = true,
         width: Int = 259,
         height: Int = 258,
         gridCells: Int = 8,
@@ -31,6 +32,7 @@ class MinimapRegistrationQualityGateTest {
         translationXpx = dx,
         translationYpx = dy,
         sameDisplayMode = sameMode,
+        displayModeEvidenceAvailable = modeEvidenceAvailable,
         inlierGridCellCount = gridCells,
         inlierGridColumnCount = gridColumns,
         inlierGridRowCount = gridRows
@@ -42,9 +44,14 @@ class MinimapRegistrationQualityGateTest {
         assertFalse(result.worldMapMergeAllowed)
     }
 
-    @Test fun rejectsDisplayModeTransitions() {
+    @Test fun rejectsUnverifiedDisplayModeEvidence() {
+        assertEquals("DISPLAY_MODE_UNVERIFIED",
+            MinimapRegistrationQualityGate.evaluate(evidence(modeEvidenceAvailable = false)).reason)
+    }
+
+    @Test fun rejectsDisplayModeTransitionsWhenEvidenceExists() {
         assertEquals("DISPLAY_MODE_CHANGED",
-            MinimapRegistrationQualityGate.evaluate(evidence(sameMode = false)).reason)
+            MinimapRegistrationQualityGate.evaluate(evidence(sameMode = false, modeEvidenceAvailable = true)).reason)
     }
 
     @Test fun rejectsTooFewInliersEvenWhenRatioIsHigh() {

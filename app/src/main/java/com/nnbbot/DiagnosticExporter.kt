@@ -25,22 +25,34 @@ object DiagnosticExporter {
         )
     }
 
-    @Synchronized fun export(context: Context): File? {
+    @Synchronized fun export(context: Context, sessionOverride: File? = null): File? {
         return try {
             val root = File(context.filesDir, "diagnostics")
-            val session = DiagnosticStore.freezeForExport()
-                ?: root.listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.lastModified() }
-                ?: return null
+            val frozenSession = DiagnosticStore.freezeForExport()
+            val session = if (sessionOverride != null) {
+                val canonicalRoot = root.canonicalFile
+                val canonicalSession = sessionOverride.canonicalFile
+                if (!canonicalSession.isDirectory ||
+                    canonicalSession.parentFile != canonicalRoot ||
+                    !canonicalSession.name.matches(Regex("session-[A-Za-z0-9._-]+"))
+                ) return null
+                canonicalSession
+            } else {
+                frozenSession ?: root.listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.lastModified() }
+                    ?: return null
+            }
+            removeTemporaryArtifacts(session)
             createAnalysisOverview(session)
             createAdditionalOverviews(session)
             val registrationAudit = createRegistrationAudit(session)
+            val eventsFile = File(session, "events.jsonl")
+            if (!eventsFile.exists()) eventsFile.createNewFile()
             val sourceFiles = session.walkTopDown().filter { it.isFile && it.name !in setOf("manifest.json", "report.json") }.toList()
             val manifest = JSONArray()
             sourceFiles.forEach { file ->
                 manifest.put(JSONObject().put("path", file.relativeTo(session).path)
                     .put("bytes", file.length()).put("sha256", sha256(file)))
             }
-            val eventsFile = File(session, "events.jsonl")
             var eventCount = 0
             var summary: JSONObject? = null
             var bestSummaryScore = Long.MIN_VALUE
@@ -133,6 +145,7 @@ object DiagnosticExporter {
                         "status", "reason", "accepted_for_diagnostics", "source_frame", "target_frame",
                         "transform_2x3", "pairwise_correspondences_sample", "pairwise_correspondences_sample_columns",
                         "inlier_count", "inlier_ratio", "median_reprojection_error_px", "scale",
+                        "display_mode_evidence_available", "same_display_mode_basis",
                         "rotation_degrees", "translation_x_px", "translation_y_px",
                         "inlier_grid_cell_count", "inlier_grid_column_count", "inlier_grid_row_count",
                         "anchor_chain_audit"
@@ -180,6 +193,12 @@ object DiagnosticExporter {
         return output
     }
 
+    private fun removeTemporaryArtifacts(session: File) {
+        session.walkTopDown()
+            .filter { it.isFile && (it.extension.equals("tmp", true) || it.extension.equals("part", true)) }
+            .forEach { it.delete() }
+    }
+
     private fun createAnalysisOverview(session: File) {
         val frames = File(session, "frames/original").listFiles()
             ?.filter { it.isFile && it.extension.equals("jpg", true) }
@@ -190,28 +209,30 @@ object DiagnosticExporter {
         }
         val first = BitmapFactory.decodeFile(selected.first().absolutePath) ?: return
         val tileWidth = 240
-        val tileHeight = (tileWidth.toDouble() * first.height / first.width).toInt().coerceAtLeast(1)
-        first.recycle()
+        val tileHeight = try {
+            (tileWidth.toDouble() * first.height / first.width).toInt().coerceAtLeast(1)
+        } finally {
+            first.recycle()
+        }
         val labelHeight = 34
         val rows = (selected.size + 1) / 2
         val overview = Bitmap.createBitmap(tileWidth * 2, rows * (tileHeight + labelHeight), Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(overview)
-        canvas.drawColor(Color.BLACK)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 20f }
-        selected.forEachIndexed { index, file ->
-            val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return@forEachIndexed
-            val scaled = Bitmap.createScaledBitmap(bitmap, tileWidth, tileHeight, true)
-            val x = (index % 2) * tileWidth
-            val y = (index / 2) * (tileHeight + labelHeight)
-            canvas.drawBitmap(scaled, x.toFloat(), y.toFloat(), null)
-            canvas.drawText(file.name, x + 6f, y + tileHeight + 24f, paint)
-            if (scaled !== bitmap) scaled.recycle()
-            bitmap.recycle()
+        try {
+            val canvas = Canvas(overview)
+            canvas.drawColor(Color.BLACK)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 20f }
+            selected.forEachIndexed { index, file ->
+                val x = (index % 2) * tileWidth
+                val y = (index / 2) * (tileHeight + labelHeight)
+                drawScaledTile(canvas, file, x, y, tileWidth, tileHeight)
+                canvas.drawText(file.name, x + 6f, y + tileHeight + 24f, paint)
+            }
+            FileOutputStream(File(session, "analysis_overview.jpg")).use {
+                overview.compress(Bitmap.CompressFormat.JPEG, 78, it)
+            }
+        } finally {
+            overview.recycle()
         }
-        FileOutputStream(File(session, "analysis_overview.jpg")).use {
-            overview.compress(Bitmap.CompressFormat.JPEG, 78, it)
-        }
-        overview.recycle()
     }
 
     private fun createAdditionalOverviews(session: File) {
@@ -237,28 +258,30 @@ object DiagnosticExporter {
         if (samples.isEmpty()) return
         val first = BitmapFactory.decodeFile(samples.first().absolutePath) ?: return
         val tileWidth = 315
-        val tileHeight = (tileWidth.toDouble() * first.height / first.width).toInt().coerceAtLeast(1)
-        first.recycle()
+        val tileHeight = try {
+            (tileWidth.toDouble() * first.height / first.width).toInt().coerceAtLeast(1)
+        } finally {
+            first.recycle()
+        }
         val labelHeight = 30
         val rows = (samples.size + 1) / 2
         val overview = Bitmap.createBitmap(tileWidth * 2, rows * (tileHeight + labelHeight), Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(overview)
-        canvas.drawColor(Color.BLACK)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 17f }
-        samples.forEachIndexed { index, file ->
-            val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return@forEachIndexed
-            val scaled = Bitmap.createScaledBitmap(bitmap, tileWidth, tileHeight, true)
-            val x = (index % 2) * tileWidth
-            val y = (index / 2) * (tileHeight + labelHeight)
-            canvas.drawBitmap(scaled, x.toFloat(), y.toFloat(), null)
-            canvas.drawText(file.name, x + 5f, y + tileHeight + 21f, paint)
-            if (scaled !== bitmap) scaled.recycle()
-            bitmap.recycle()
+        try {
+            val canvas = Canvas(overview)
+            canvas.drawColor(Color.BLACK)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 17f }
+            samples.forEachIndexed { index, file ->
+                val x = (index % 2) * tileWidth
+                val y = (index / 2) * (tileHeight + labelHeight)
+                drawScaledTile(canvas, file, x, y, tileWidth, tileHeight)
+                canvas.drawText(file.name, x + 5f, y + tileHeight + 21f, paint)
+            }
+            FileOutputStream(File(session, outputName)).use {
+                overview.compress(Bitmap.CompressFormat.JPEG, 86, it)
+            }
+        } finally {
+            overview.recycle()
         }
-        FileOutputStream(File(session, outputName)).use {
-            overview.compress(Bitmap.CompressFormat.JPEG, 86, it)
-        }
-        overview.recycle()
     }
 
     private fun createComparisonOverview(session: File) {
@@ -274,11 +297,17 @@ object DiagnosticExporter {
             return
         }
         val screenWidth = 220
-        val screenHeight = (screenWidth.toDouble() * firstScreen.height / firstScreen.width).toInt().coerceAtLeast(1)
+        val screenHeight = try {
+            (screenWidth.toDouble() * firstScreen.height / firstScreen.width).toInt().coerceAtLeast(1)
+        } finally {
+            firstScreen.recycle()
+        }
         val mapWidth = 315
-        val mapHeight = (mapWidth.toDouble() * firstCrop.height / firstCrop.width).toInt().coerceAtLeast(1)
-        firstScreen.recycle()
-        firstCrop.recycle()
+        val mapHeight = try {
+            (mapWidth.toDouble() * firstCrop.height / firstCrop.width).toInt().coerceAtLeast(1)
+        } finally {
+            firstCrop.recycle()
+        }
 
         val headerHeight = 28
         val contentHeight = maxOf(screenHeight, mapHeight)
@@ -287,45 +316,51 @@ object DiagnosticExporter {
         val columns = 2
         val rows = (samples.size + columns - 1) / columns
         val overview = Bitmap.createBitmap(triptychWidth * columns, rows * rowHeight, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(overview)
-        canvas.drawColor(Color.BLACK)
-        val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 16f }
-        val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        samples.forEachIndexed { index, sample ->
-            val row = index / columns
-            val col = index % columns
-            val baseX = col * triptychWidth
-            val baseY = row * rowHeight
-            canvas.drawText("SCREEN | MINIMAP | BOT DETECTIONS - ${sample.first.name}", baseX + 6f, baseY + 20f, headerPaint)
+        try {
+            val canvas = Canvas(overview)
+            canvas.drawColor(Color.BLACK)
+            val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 16f }
+            val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            samples.forEachIndexed { index, sample ->
+                val row = index / columns
+                val col = index % columns
+                val baseX = col * triptychWidth
+                val baseY = row * rowHeight
+                canvas.drawText("SCREEN | MINIMAP | BOT DETECTIONS - ${sample.first.name}", baseX + 6f, baseY + 20f, headerPaint)
 
-            val screen = BitmapFactory.decodeFile(sample.first.absolutePath)
-            if (screen != null) {
-                val scaled = Bitmap.createScaledBitmap(screen, screenWidth, screenHeight, true)
-                canvas.drawBitmap(scaled, baseX.toFloat(), (baseY + headerHeight).toFloat(), drawPaint)
-                if (scaled !== screen) scaled.recycle()
-                screen.recycle()
+                drawScaledTile(canvas, sample.first, baseX, baseY + headerHeight, screenWidth, screenHeight, drawPaint)
+                val mapY = baseY + headerHeight + (contentHeight - mapHeight) / 2
+                drawScaledTile(canvas, sample.second, baseX + screenWidth, mapY, mapWidth, mapHeight, drawPaint)
+                drawScaledTile(canvas, sample.third, baseX + screenWidth + mapWidth, mapY, mapWidth, mapHeight, drawPaint)
             }
-            val crop = BitmapFactory.decodeFile(sample.second.absolutePath)
-            if (crop != null) {
-                val scaled = Bitmap.createScaledBitmap(crop, mapWidth, mapHeight, true)
-                val y = baseY + headerHeight + (contentHeight - mapHeight) / 2
-                canvas.drawBitmap(scaled, (baseX + screenWidth).toFloat(), y.toFloat(), drawPaint)
-                if (scaled !== crop) scaled.recycle()
-                crop.recycle()
+            FileOutputStream(File(session, "comparison_overview.jpg")).use {
+                overview.compress(Bitmap.CompressFormat.JPEG, 82, it)
             }
-            val overlay = BitmapFactory.decodeFile(sample.third.absolutePath)
-            if (overlay != null) {
-                val scaled = Bitmap.createScaledBitmap(overlay, mapWidth, mapHeight, true)
-                val y = baseY + headerHeight + (contentHeight - mapHeight) / 2
-                canvas.drawBitmap(scaled, (baseX + screenWidth + mapWidth).toFloat(), y.toFloat(), drawPaint)
-                if (scaled !== overlay) scaled.recycle()
-                overlay.recycle()
-            }
+        } finally {
+            overview.recycle()
         }
-        FileOutputStream(File(session, "comparison_overview.jpg")).use {
-            overview.compress(Bitmap.CompressFormat.JPEG, 82, it)
+    }
+
+    private fun drawScaledTile(
+        canvas: Canvas,
+        file: File,
+        x: Int,
+        y: Int,
+        width: Int,
+        height: Int,
+        paint: Paint? = null
+    ) {
+        val source = BitmapFactory.decodeFile(file.absolutePath) ?: return
+        try {
+            val scaled = Bitmap.createScaledBitmap(source, width, height, true)
+            try {
+                canvas.drawBitmap(scaled, x.toFloat(), y.toFloat(), paint)
+            } finally {
+                if (scaled !== source) scaled.recycle()
+            }
+        } finally {
+            source.recycle()
         }
-        overview.recycle()
     }
 
     /**

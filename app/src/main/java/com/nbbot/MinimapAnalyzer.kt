@@ -31,12 +31,17 @@ object MinimapAnalyzer {
 
     @Synchronized
     fun analyze(bitmap: Bitmap, sourceFrameName: String? = null): Map<String, Any?> {
-        if (!OpenCVLoader.initLocal()) {
+        val openCvAvailable = try {
+            OpenCVLoader.initLocal()
+        } catch (_: Throwable) {
+            false
+        }
+        if (!openCvAvailable) {
             MinimapPairwiseRegistrar.reset()
             return mapOf(
-            "status" to "opencv_unavailable",
-            "map_presence" to MinimapPresence.UNKNOWN.name,
-            "map_presence_confidence" to 0.0
+                "status" to "opencv_unavailable",
+                "map_presence" to MinimapPresence.UNKNOWN.name,
+                "map_presence_confidence" to 0.0
             )
         }
         val rgba = Mat()

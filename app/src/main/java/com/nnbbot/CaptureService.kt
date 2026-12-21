@@ -34,7 +34,7 @@ class CaptureService : Service() {
     private var captureThread: HandlerThread? = null
     private var captureHandler: Handler? = null
     private var projectionCallback: MediaProjection.Callback? = null
-    private var lastFrameAt = 0L
+    @Volatile private var lastFrameAt = 0L
     private var lastHeartbeatAt = 0L
     private var captureWidth = 0
     private var captureHeight = 0
@@ -76,59 +76,93 @@ class CaptureService : Service() {
             STOP -> stopCapture(true, "user_stop")
             PAUSE -> pauseCapture()
             RESUME -> resumeCapture()
-            START -> startCapture(intent)
+            START -> startCapture(intent, startId)
         }
         return START_NOT_STICKY
     }
 
-    private fun startCapture(intent: Intent) {
+    private fun startCapture(intent: Intent, startId: Int) {
         if (projection != null) {
             DiagnosticStore.event("capture_start_ignored", mapOf("reason" to "already_active"))
             return
         }
-        // A new capture session must never inherit ORB descriptors or a transform anchor.
-        MinimapPairwiseRegistrar.reset()
-        DiagnosticStore.clearCurrentSession()
-        finalizing = false
-        releasing = false
-        paused = false
-        lastFrameAt = 0L
-        lastHeartbeatAt = 0L
-        captureWidth = 0
-        captureHeight = 0
-        surfaceRecoveryResult = "NOT_ATTEMPTED"
-        surfaceRecoveryAttempted.set(false)
-        resetCaptureStats()
-        getSharedPreferences("runtime", MODE_PRIVATE).edit()
-            .putBoolean("capture_active", false)
-            .putBoolean("capture_paused", false)
-            .putString("capture_health", "STARTING")
-            .putString(PREF_SESSION_STATE, SESSION_STATE_IDLE)
-            .remove(PREF_SESSION_DIRECTORY)
-            .apply()
-
-        createNotificationChannel()
-        val notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentTitle("NNBBot активен")
-            .setContentText("Локальное наблюдение и диагностика")
-            .setOngoing(true).build()
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        } else startForeground(NOTIFICATION_ID, notification)
-
+        val runtimePrefs = getSharedPreferences("runtime", MODE_PRIVATE)
+        val persistedState = runtimePrefs.getString(PREF_SESSION_STATE, SESSION_STATE_IDLE)
+        if (persistedState == SESSION_STATE_FINALIZING) {
+            DiagnosticStore.event("capture_start_ignored", mapOf("reason" to "previous_session_finalizing"))
+            // This service may have been created through startForegroundService(). It
+            // cannot remain started without entering foreground mode.
+            stopSelf(startId)
+            return
+        }
+        if (persistedState == SESSION_STATE_FAILED) {
+            val previousPath = runtimePrefs.getString(PREF_SESSION_DIRECTORY, null)
+            val previousSession = previousPath?.let { java.io.File(it) }
+            val exportIncomplete = previousSession?.isDirectory == true &&
+                (!java.io.File(previousSession, "report.json").isFile ||
+                    !java.io.File(previousSession, "manifest.json").isFile ||
+                    !java.io.File(previousSession, "events.jsonl").isFile)
+            if (exportIncomplete) {
+                if (captureWorkerGate.hasLiveWorker()) {
+                    DiagnosticStore.event("capture_start_ignored", mapOf("reason" to "previous_worker_still_draining"))
+                    stopSelf(startId)
+                    return
+                }
+                recoverInterruptedSession(applicationContext)
+                DiagnosticStore.event("capture_start_ignored", mapOf("reason" to "previous_session_recovery_started"))
+                stopSelf(startId)
+                return
+            }
+        }
+        if (!reserveCaptureStart()) {
+            DiagnosticStore.event("capture_start_ignored", mapOf(
+                "reason" to "previous_capture_worker_still_running_or_starting"
+            ))
+            stopSelf(startId)
+            return
+        }
         val resultCode = intent.getIntExtra(RESULT_CODE, 0)
         val data = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(RESULT_DATA, Intent::class.java)
         else @Suppress("DEPRECATION") (intent.getParcelableExtra(RESULT_DATA) as? Intent)
         if (data == null) {
+            releaseCaptureStartReservation()
             DiagnosticStore.event("capture_start_failed", mapOf("reason" to "missing_projection_consent"))
             setInactiveHealth("START_FAILED")
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            stopSelf(startId)
             return
         }
-
         try {
+            // A new capture session must never inherit ORB descriptors or a transform anchor.
+            MinimapPairwiseRegistrar.reset()
+            DiagnosticStore.clearCurrentSession()
+            finalizing = false
+            releasing = false
+            paused = false
+            lastFrameAt = 0L
+            lastHeartbeatAt = 0L
+            captureWidth = 0
+            captureHeight = 0
+            surfaceRecoveryResult = "NOT_ATTEMPTED"
+            surfaceRecoveryAttempted.set(false)
+            resetCaptureStats()
+            // Keep the previous completed archive pointer until a new session directory
+            // has actually been created. A failure before beginSession() must not orphan it.
+            getSharedPreferences("runtime", Context.MODE_PRIVATE).edit()
+                .putBoolean("capture_active", false)
+                .putBoolean("capture_paused", false)
+                .putString("capture_health", "STARTING")
+                .apply()
+
+            createNotificationChannel()
+            val notification = NotificationCompat.Builder(this, CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setContentTitle("NNBBot активен")
+                .setContentText("Локальное наблюдение и диагностика")
+                .setOngoing(true).build()
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            } else startForeground(NOTIFICATION_ID, notification)
+
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val activeProjection = manager.getMediaProjection(resultCode, data)
                 ?: throw IllegalStateException("MediaProjection unavailable")
@@ -143,8 +177,10 @@ class CaptureService : Service() {
             captureWidth = width
             captureHeight = height
 
-            captureThread = HandlerThread("NNBBot-Capture").also { it.start() }
-            captureHandler = Handler(captureThread!!.looper)
+            val worker = HandlerThread("NNBBot-Capture")
+            captureThread = worker
+            captureWorkerGate.attachAndStart(worker)
+            captureHandler = Handler(worker.looper)
             reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, IMAGE_READER_MAX_IMAGES)
             reader!!.setOnImageAvailableListener({ onImageAvailable(it) }, captureHandler)
 
@@ -197,20 +233,26 @@ class CaptureService : Service() {
             watchdogHandler.removeCallbacks(watchdog)
             watchdogHandler.postDelayed(watchdog, WATCHDOG_INTERVAL_MS)
         } catch (t: Throwable) {
+            releaseCaptureStartReservation()
             DiagnosticStore.event("capture_start_failed", mapOf(
                 "error" to t.javaClass.simpleName, "message" to (t.message ?: "")
             ))
             setInactiveHealth("START_FAILED")
-            releaseResources()
-            // Do not re-export the previous successful session if startup failed
-            // before this attempt created its own diagnostic session.
-            val sessionDirectory = if (DiagnosticStore.currentDirectory() != null) {
-                DiagnosticExporter.export(this)
-            } else null
-            if (sessionDirectory != null) storeSessionState(SESSION_STATE_READY, sessionDirectory)
-            else storeSessionState(SESSION_STATE_FAILED, DiagnosticStore.currentDirectory())
+            val captureThreadDrained = releaseResources()
+            // Export only after the worker has actually stopped. A failed drain must
+            // leave the directory untouched rather than race a still-running callback.
+            val activeSessionDirectory = DiagnosticStore.currentDirectory()
+            if (activeSessionDirectory != null) {
+                val sessionDirectory = if (captureThreadDrained) DiagnosticExporter.export(this) else null
+                if (sessionDirectory != null) storeSessionState(SESSION_STATE_READY, sessionDirectory)
+                else storeSessionState(SESSION_STATE_FAILED, activeSessionDirectory)
+            } else {
+                // Projection/reader startup failed before beginSession(). Preserve the
+                // prior READY/UPLOADED archive state and its persisted directory pointer.
+                DiagnosticStore.event("capture_start_failed_before_session_created")
+            }
             stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            stopSelf(startId)
         }
     }
 
@@ -249,7 +291,7 @@ class CaptureService : Service() {
         imagesAcquired.incrementAndGet()
         if (!processing.compareAndSet(false, true)) {
             processingDrops.incrementAndGet()
-            image.close()
+            try { image.close() } catch (_: Throwable) {}
             return
         }
 
@@ -300,29 +342,34 @@ class CaptureService : Service() {
             framesAnalyzed.incrementAndGet()
         } catch (t: Throwable) {
             processingErrors.incrementAndGet()
+            // Any exception after a frame callback begins invalidates pairwise continuity.
+            try { MinimapPairwiseRegistrar.reset() } catch (_: Throwable) {}
             DiagnosticStore.event("frame_processing_error", mapOf(
                 "error" to t.javaClass.simpleName, "message" to (t.message ?: "")
             ))
         } finally {
-            bitmap?.recycle()
-            image.close()
+            try { bitmap?.recycle() } catch (_: Throwable) {}
+            try { image.close() } catch (_: Throwable) {}
             processing.set(false)
         }
     }
 
     private fun imageToBitmap(image: Image): Bitmap? {
         val plane = image.planes.firstOrNull() ?: return null
-        val buffer: ByteBuffer = plane.buffer
-        val pixelStride = plane.pixelStride
-        val rowPadding = plane.rowStride - pixelStride * image.width
-        val paddedWidth = image.width + rowPadding / pixelStride
-        val padded = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
-        return try {
-            buffer.rewind()
-            padded.copyPixelsFromBuffer(buffer)
-            Bitmap.createBitmap(padded, 0, 0, image.width, image.height)
-        } finally {
-            padded.recycle()
+        val packedPixels = Rgba8888BufferPacker.pack(
+            plane.buffer,
+            image.width,
+            image.height,
+            plane.rowStride,
+            plane.pixelStride
+        ) ?: return null
+        return Bitmap.createBitmap(image.width, image.height, Bitmap.Config.ARGB_8888).also { bitmap ->
+            try {
+                bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(packedPixels))
+            } catch (t: Throwable) {
+                bitmap.recycle()
+                throw t
+            }
         }
     }
 
@@ -539,11 +586,11 @@ class CaptureService : Service() {
     private fun releaseResources(): Boolean {
         if (releasing) return false
         releasing = true
-        // Queue reset behind the active callback, then drain the handler before export.
-        resetMinimapRegistrationOnCaptureThread()
         var drained = true
         try {
-            watchdogHandler.removeCallbacks(watchdog)
+            // Queue reset behind the active callback, then drain the handler before export.
+            try { resetMinimapRegistrationOnCaptureThread() } catch (_: Throwable) { drained = false }
+            try { watchdogHandler.removeCallbacks(watchdog) } catch (_: Throwable) {}
             try { display?.release() } catch (_: Throwable) {}
             display = null
             val oldReader = reader
@@ -557,13 +604,15 @@ class CaptureService : Service() {
             }
             try { oldProjection?.stop() } catch (_: Throwable) {}
             val oldCaptureThread = captureThread
-            oldCaptureThread?.quitSafely()
+            try { oldCaptureThread?.quitSafely() } catch (_: Throwable) { drained = false }
             if (oldCaptureThread != null && Thread.currentThread() !== oldCaptureThread) {
                 try {
                     // Keep the main-thread stop path below Android's input-dispatch timeout.
                     oldCaptureThread.join(2_000L)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
+                    drained = false
+                } catch (_: Throwable) {
                     drained = false
                 }
                 if (oldCaptureThread.isAlive) drained = false
@@ -573,7 +622,7 @@ class CaptureService : Service() {
             if (drained) {
                 captureThread = null
                 captureHandler = null
-                MinimapPairwiseRegistrar.reset()
+                try { MinimapPairwiseRegistrar.reset() } catch (_: Throwable) { drained = false }
             }
             if (processing.get()) drained = false
             return drained
@@ -581,6 +630,10 @@ class CaptureService : Service() {
             releasing = false
         }
     }
+
+    private fun reserveCaptureStart(): Boolean = captureWorkerGate.reserveStart()
+
+    private fun releaseCaptureStartReservation() = captureWorkerGate.releaseStartReservation()
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -592,15 +645,26 @@ class CaptureService : Service() {
 
     override fun onDestroy() {
         watchdogHandler.removeCallbacks(watchdog)
-        if (projection != null && !finalizing) {
-            DiagnosticStore.event("capture_service_destroyed_unexpectedly")
-            setInactiveHealth("SERVICE_STOPPED")
+        val unexpectedStop = projection != null && !finalizing
+        if (unexpectedStop) {
+            try { DiagnosticStore.event("capture_service_destroyed_unexpectedly") } catch (_: Throwable) {}
+            try { setInactiveHealth("SERVICE_STOPPED") } catch (_: Throwable) {}
         }
-        releaseResources()
+        val captureThreadDrained = try { releaseResources() } catch (_: Throwable) { false }
+        if (unexpectedStop) {
+            try { storeSessionState(SESSION_STATE_FAILED, DiagnosticStore.currentDirectory()) } catch (_: Throwable) {}
+            // If the callback drained, prepare a partial archive now. Otherwise the
+            // next process start will retry recovery from the persisted FAILED state.
+            if (captureThreadDrained) {
+                try { recoverInterruptedSession(applicationContext) } catch (_: Throwable) {}
+            }
+        }
         super.onDestroy()
     }
 
     companion object {
+        private val captureWorkerGate = CaptureWorkerSessionGate()
+
         const val START = "com.nnbbot.capture.START"
         const val STOP = "com.nnbbot.capture.STOP"
         const val PAUSE = "com.nnbbot.capture.PAUSE"
@@ -617,6 +681,59 @@ class CaptureService : Service() {
         const val SESSION_STATE_UPLOADED = "UPLOADED"
         const val SESSION_STATE_UPLOAD_FAILED = "UPLOAD_FAILED"
         const val SESSION_STATE_FAILED = "FAILED"
+
+        /**
+         * A process restart destroys MediaProjection and its HandlerThread. Recover the
+         * last persisted in-progress directory before the UI allows another session.
+         */
+        fun recoverInterruptedSession(context: Context) {
+            val appContext = context.applicationContext
+            val prefs = appContext.getSharedPreferences("runtime", Context.MODE_PRIVATE)
+            val state = prefs.getString(PREF_SESSION_STATE, SESSION_STATE_IDLE)
+            val persistedPath = prefs.getString(PREF_SESSION_DIRECTORY, null)
+            val sessionDirectory = persistedPath?.let { java.io.File(it) }
+            val exportIncomplete = sessionDirectory?.isDirectory == true &&
+                (!java.io.File(sessionDirectory, "report.json").isFile ||
+                    !java.io.File(sessionDirectory, "manifest.json").isFile ||
+                    !java.io.File(sessionDirectory, "events.jsonl").isFile)
+            val wasInProgress = prefs.getBoolean("capture_active", false) ||
+                state == SESSION_STATE_RECORDING || state == SESSION_STATE_FINALIZING ||
+                (state == SESSION_STATE_FAILED && exportIncomplete)
+            if (!wasInProgress) return
+            prefs.edit()
+                .putBoolean("capture_active", false)
+                .putBoolean("capture_paused", false)
+                .putString("capture_health", "RECOVERING_DIAGNOSTICS")
+                .putString(PREF_SESSION_STATE, SESSION_STATE_FINALIZING)
+                .apply()
+
+            if (sessionDirectory == null || !sessionDirectory.isDirectory) {
+                prefs.edit()
+                    .putString(PREF_SESSION_STATE, SESSION_STATE_FAILED)
+                    .putString("capture_health", "INCOMPLETE")
+                    .putString("upload_status_message", "Предыдущая запись прервана; папка сессии не найдена.")
+                    .apply()
+                return
+            }
+
+            Thread({
+                val exported = DiagnosticExporter.export(appContext, sessionDirectory)
+                val editor = prefs.edit()
+                    .putString(PREF_SESSION_STATE, if (exported != null) SESSION_STATE_READY else SESSION_STATE_FAILED)
+                    .putString("capture_health", "INCOMPLETE")
+                    .putString(
+                        "upload_status_message",
+                        if (exported != null) {
+                            "Предыдущая запись прервана перезапуском процесса; частичный архив готов к отправке."
+                        } else {
+                            "Предыдущая запись прервана; подготовить архив автоматически не удалось."
+                        }
+                    )
+                if (exported != null) editor.putString(PREF_SESSION_DIRECTORY, exported.absolutePath)
+                editor.apply()
+            }, "NNBBot-Diagnostic-Recovery").start()
+        }
+
         private const val CHANNEL = "nnbbot_capture"
         private const val NOTIFICATION_ID = 401
         private const val FRAME_INTERVAL_MS = 1_800L

@@ -43,3 +43,13 @@ The Actions artifact ZIP is a secondary diagnostic/traceability copy, not the pr
 A green CI run proves only the checks actually executed in GitHub Actions. It does not prove real-device behavior for MediaProjection, overlays, AccessibilityService, Android OEM restrictions, or gameplay automation. Those still require physical-device validation.
 
 Current automated quality gates are unit tests and Android lint. Add further automated checks to the `quality` job when they become available and reliable; keep the APK job dependent on the complete quality job.
+## In-place update compatibility gate
+
+Before publishing a new APK, the release job must compare it with the latest published release:
+
+- The APK package ID must match the latest update manifest and remain `com.nbbot.debug`.
+- The new `versionCode` must be greater than the version in the latest published update manifest; do not rely on a stale hard-coded threshold.
+- The new APK signing-certificate SHA-256 set must exactly match the latest published APK. If it differs, stop the release: Android will reject an in-place update, and the app's updater intentionally rejects the mismatched certificate.
+- The latest APK and its manifest must agree on package ID and version before they are used as the compatibility baseline.
+
+This protects users from receiving a release that can be downloaded but cannot be installed over their current signed app. If the original signing key for the installed release was lost, no build-system change can recreate it; a one-time uninstall/reinstall migration is required before future in-app updates can work.

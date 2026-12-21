@@ -172,6 +172,7 @@ object DiagnosticVisualizer {
             val panelWidth = previous.width
             val panelHeight = previous.height
             val output = Bitmap.createBitmap(panelWidth * 2, panelHeight + header, Bitmap.Config.ARGB_8888)
+            try {
             val canvas = Canvas(output)
             canvas.drawColor(Color.BLACK)
             val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -231,8 +232,10 @@ object DiagnosticVisualizer {
                     throw IllegalStateException("pairwise_audit_compress_failed")
                 }
             }
-            output.recycle()
             return outputFile
+            } finally {
+                output.recycle()
+            }
         } finally {
             previous.recycle()
             current.recycle()

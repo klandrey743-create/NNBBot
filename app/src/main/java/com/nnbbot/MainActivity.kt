@@ -207,6 +207,12 @@ class MainActivity : Activity() {
     }
 
     private fun startFlow() {
+        val sessionState = getSharedPreferences("runtime", MODE_PRIVATE)
+            .getString(CaptureService.PREF_SESSION_STATE, CaptureService.SESSION_STATE_IDLE)
+        if (sessionState == CaptureService.SESSION_STATE_FINALIZING) {
+            status.text = "Подготавливается предыдущая диагностическая сессия. Подожди завершения."
+            return
+        }
         if (!Settings.canDrawOverlays(this)) {
             status.text = "Разреши NNBBot показываться поверх других приложений."
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
@@ -236,6 +242,7 @@ class MainActivity : Activity() {
             .getString("capture_health", "IDLE") ?: "IDLE"
         val healthText = when (health) {
             "STARTING" -> "Захват: запускается"
+            "RECOVERING_DIAGNOSTICS" -> "Предыдущая сессия восстанавливается после перезапуска"
             "WAITING_FOR_FRAMES" -> "Захват: ожидается первый кадр"
             "OK" -> "Захват: кадры поступают"
             "PAUSED" -> "Захват: приостановлен пользователем"

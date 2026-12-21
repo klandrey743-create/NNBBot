@@ -17,6 +17,7 @@ data class MinimapRegistrationEvidence(
     val translationXpx: Double,
     val translationYpx: Double,
     val sameDisplayMode: Boolean,
+    val displayModeEvidenceAvailable: Boolean,
     val inlierGridCellCount: Int,
     val inlierGridColumnCount: Int,
     val inlierGridRowCount: Int
@@ -47,6 +48,7 @@ object MinimapRegistrationQualityGate {
         if (evidence.viewportWidth <= 0 || evidence.viewportHeight <= 0) {
             return reject("INVALID_VIEWPORT_DIMENSIONS")
         }
+        if (!evidence.displayModeEvidenceAvailable) return reject("DISPLAY_MODE_UNVERIFIED")
         if (!evidence.sameDisplayMode) return reject("DISPLAY_MODE_CHANGED")
         if (evidence.inlierCount < 0) return reject("INVALID_INLIER_COUNT")
 

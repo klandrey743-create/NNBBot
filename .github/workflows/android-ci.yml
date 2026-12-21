@@ -4,6 +4,12 @@ on:
     branches: [ main, 'feature/**' ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      allow_signing_key_migration:
+        description: 'Allow the one-time transition from the previously published signing key. Requires uninstall/reinstall on existing devices.'
+        required: true
+        type: boolean
+        default: false
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -113,6 +119,7 @@ jobs:
       - name: Verify package, version, and in-place update compatibility
         env:
           GH_TOKEN: ${{ github.token }}
+          ALLOW_SIGNING_KEY_MIGRATION: ${{ inputs.allow_signing_key_migration || false }}
         run: |
           python3 - <<'PY'
           import json
@@ -198,10 +205,17 @@ jobs:
               if previous_package != current_package or apk_manifest_version != previous_version:
                   raise SystemExit("Latest release APK and update manifest package/version do not match.")
               if signer_digests(apk) != signer_digests(previous_apk):
-                  raise SystemExit(
-                      "Signing certificate differs from the latest published APK. "
-                      "Android will reject an in-place update; do not publish this APK. "
-                      "A one-time signing-key migration is required."
+                  if os.environ.get("ALLOW_SIGNING_KEY_MIGRATION", "false").lower() != "true":
+                      raise SystemExit(
+                          "Signing certificate differs from the latest published APK. "
+                          "Android will reject an in-place update. To perform the one-time "
+                          "user-approved key transition, rerun workflow_dispatch with "
+                          "allow_signing_key_migration=true; existing installations must "
+                          "uninstall the old app and install this first permanent-key release."
+                      )
+                  print(
+                      "::warning::One-time signing-key migration explicitly approved. "
+                      "Existing installations signed with the previous key require uninstall/reinstall."
                   )
 
           print(

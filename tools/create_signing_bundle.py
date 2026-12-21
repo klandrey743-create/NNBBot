@@ -40,11 +40,13 @@ def main() -> int:
         "-keysize", "3072",
         "-validity", "10000",
         "-dname", "CN=NNBBot Release,O=NNBBot",
-        "-storepass", password,
-        "-keypass", password,
+        "-storepass:env", "NNBBOT_KEY_PASSWORD",
+        "-keypass:env", "NNBBOT_KEY_PASSWORD",
     ]
+    environment = os.environ.copy()
+    environment["NNBBOT_KEY_PASSWORD"] = password
     try:
-        subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(command, check=True, stdout=subprocess.DEVNULL, env=environment)
         os.chmod(keystore, 0o600)
         bundle = {
             "keystoreBase64": base64.b64encode(keystore.read_bytes()).decode("ascii"),

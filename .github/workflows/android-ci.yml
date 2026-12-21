@@ -138,6 +138,7 @@ jobs:
           ALLOW_SIGNING_KEY_MIGRATION: ${{ inputs.allow_signing_key_migration || false }}
         run: |
           python3 - <<'PY'
+          import hashlib
           import json
           import os
           import re
@@ -157,10 +158,14 @@ jobs:
 
           def package_and_version(path):
               badging = run_text([str(aapt), "dump", "badging", str(path)])
-              match = re.search(r"^package: name='([^']+)' versionCode='([0-9]+)'", badging, re.MULTILINE)
+              match = re.search(
+                  r"^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']*)'",
+                  badging,
+                  re.MULTILINE,
+              )
               if not match:
                   raise SystemExit("Could not read package identity/version from APK.")
-              return match.group(1), int(match.group(2))
+              return match.group(1), int(match.group(2)), match.group(3)
 
           def signer_digests(path):
               output = run_text([str(apksigner), "verify", "--verbose", "--print-certs", str(path)])
@@ -191,7 +196,13 @@ jobs:
                           break
                       output.write(chunk)
 
-          current_package, current_version = package_and_version(apk)
+          current_package, current_version, current_version_name = package_and_version(apk)
+          run_number = int(os.environ["GITHUB_RUN_NUMBER"])
+          run_attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
+          expected_version = 1000 + run_number * 100 + run_attempt
+          expected_version_name = f"0.2.{run_number}.{run_attempt}"
+          if current_version != expected_version or current_version_name != expected_version_name:
+              raise SystemExit("Release APK versionCode/versionName does not match this workflow run.")
           release = github_json(f"https://api.github.com/repos/{repo}/releases/latest")
           assets = {asset["name"]: asset["browser_download_url"] for asset in release.get("assets", [])}
           if "NNBBot.apk" not in assets or "NNBBot-update.json" not in assets:
@@ -204,11 +215,23 @@ jobs:
           with urllib.request.urlopen(manifest_request, timeout=30) as response:
               previous_manifest = json.loads(response.read())
 
+          if type(previous_manifest.get("schemaVersion")) is not int or previous_manifest["schemaVersion"] != 1:
+              raise SystemExit("Latest update manifest schemaVersion is not supported.")
+          if previous_manifest.get("tagName") != release.get("tag_name"):
+              raise SystemExit("Latest release tag and update manifest tagName do not match.")
+          if previous_manifest.get("apkAsset") != "NNBBot.apk":
+              raise SystemExit("Latest update manifest apkAsset is not NNBBot.apk.")
           if previous_manifest.get("packageName") != current_package:
               raise SystemExit("Package ID differs from the latest published update manifest.")
           if current_package != "com.nbbot.debug":
               raise SystemExit(f"Unexpected release package ID: {current_package}")
-          previous_version = int(previous_manifest.get("versionCode", 0))
+          if type(previous_manifest.get("versionCode")) is not int or previous_manifest["versionCode"] <= 0:
+              raise SystemExit("Latest update manifest versionCode must be a positive integer.")
+          if not isinstance(previous_manifest.get("versionName"), str) or not previous_manifest["versionName"].strip():
+              raise SystemExit("Latest update manifest versionName is missing.")
+          if not re.fullmatch(r"[0-9a-fA-F]{64}", str(previous_manifest.get("sha256", ""))):
+              raise SystemExit("Latest update manifest sha256 is invalid.")
+          previous_version = previous_manifest["versionCode"]
           if current_version <= previous_version:
               raise SystemExit(
                   f"APK versionCode {current_version} must exceed latest published versionCode {previous_version}."
@@ -217,9 +240,16 @@ jobs:
           with tempfile.TemporaryDirectory() as temp_dir:
               previous_apk = Path(temp_dir) / "latest-published.apk"
               download(assets["NNBBot.apk"], previous_apk)
-              previous_package, apk_manifest_version = package_and_version(previous_apk)
-              if previous_package != current_package or apk_manifest_version != previous_version:
-                  raise SystemExit("Latest release APK and update manifest package/version do not match.")
+              previous_package, apk_manifest_version, apk_manifest_version_name = package_and_version(previous_apk)
+              if (
+                  previous_package != current_package
+                  or apk_manifest_version != previous_version
+                  or apk_manifest_version_name != previous_manifest["versionName"]
+              ):
+                  raise SystemExit("Latest release APK and update manifest package/versionName do not match.")
+              previous_digest = hashlib.sha256(previous_apk.read_bytes()).hexdigest()
+              if previous_digest != previous_manifest["sha256"].lower():
+                  raise SystemExit("Latest published APK SHA-256 does not match its update manifest.")
               if signer_digests(apk) != signer_digests(previous_apk):
                   if os.environ.get("ALLOW_SIGNING_KEY_MIGRATION", "false").lower() != "true":
                       raise SystemExit(
@@ -235,8 +265,9 @@ jobs:
                   )
 
           print(
-              f"Verified package={current_package}, versionCode={current_version} "
-              f"(previous={previous_version}), and signing certificate continuity."
+              f"Verified package={current_package}, versionCode={current_version}, "
+              f"versionName={current_version_name} (previous={previous_version}), "
+              f"manifest integrity, and signing certificate continuity."
           )
           PY
 

@@ -1,21 +1,23 @@
 # Android device validation checklist
 
 Status: prepared for manual validation; **not yet executed**.
-Target: PR #21 head `119debddbddc3951ee03bfdc348e6a109c116f7e`.
+Target: reviewed `main` commit containing the approved signed Release APK. Current audit PR #25 head is `8a113a722c764951586570f693d32737d9754d0e` and must pass CI/merge before a release build.
 Mode: OBSERVE-only. Do not enable taps, movement, navigation, or map fusion.
 
 ## 0. Preconditions and safety
 
 - [ ] Build/install only an APK built from the exact reviewed PR head after CI is green.
-- [ ] Verify `applicationId = com.nbbot` and compare the signing certificate with the currently installed app before attempting an update. Do not uninstall the existing app to work around a signature mismatch.
+- [ ] Verify Release `applicationId = com.nbbot.debug` (Debug uses `com.nbbot.debug.dev`) and compare the signing certificate with the currently installed app before attempting an update. Do not uninstall the existing app to work around a signature mismatch.
 - [ ] Preserve/export any existing diagnostic archive before testing.
 - [ ] Keep the game in a harmless/non-critical state. The bot must only capture and observe.
 - [ ] Record device model, Android version, app version/commit, screen resolution, and whether battery optimization is enabled.
 - [ ] Confirm `world_map_ready=false`, `world_map_merge_allowed=false`; confirm no gameplay input is issued.
+- [ ] Confirm the app does not declare/request an AccessibilityService and does not expose gesture/tap dispatch.
 
 ## 1. Clean start and normal capture
 
-- [ ] Launch the app and grant screen-capture permission.
+- [ ] Launch the app and grant screen-capture permission through the Android MediaProjection system prompt.
+- [ ] Confirm capture does not require Accessibility permission; only the permissions needed for overlay/notifications and MediaProjection are requested.
 - [ ] Start capture once. Confirm the foreground notification appears and the UI reports active capture.
 - [ ] Leave capture running for at least 60 seconds.
 - [ ] Confirm frames are saved and analyzed; health should reach `OK` (or a clearly explained degraded state).
@@ -108,10 +110,11 @@ A test is PASS only when the expected behavior is supported by device output or 
 
 ## Release gate
 
-Do not merge PR #21 or treat the build as device-validated until:
-1. all applicable sections 1–8 pass;
+Do not call the app device-validated or release-ready until:
+1. all applicable sections 1–8 pass on the intended phone;
 2. any failure is fixed and the full CI workflow passes again;
 3. package ID and signing compatibility are verified;
-4. OBSERVE-only and fail-closed invariants remain intact.
+4. OBSERVE-only and fail-closed invariants remain intact;
+5. the device report and diagnostic archive are retained for review.
 
-This checklist does not authorize APK distribution, PR merge, gameplay input, global map fusion, or navigation.
+This checklist does not authorize APK publication, signing migration, gameplay input, global map fusion, or navigation. PR merge and release publication remain separate decisions.

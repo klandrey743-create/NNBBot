@@ -124,6 +124,9 @@ object MinimapAnalyzer {
                 Core.inRange(contentRegion, Scalar(18.0, 90.0, 100.0), Scalar(38.0, 255.0, 255.0), yellow)
                 val area = (contentWidth * contentHeight).toDouble().coerceAtLeast(1.0)
                 val geometry = MinimapGeometryExtractor.extract(contentRegion)
+                val viewportContentEvidence = MinimapViewportContentClassifier.observe(
+                    geometry["explored_mask_rows"] as? List<String>
+                )
                 val geometryOverlapAudit = MinimapGeometryOverlapDiagnostic.observe(
                     sourceFrameName,
                     geometry["status"] as? String,
@@ -142,6 +145,16 @@ object MinimapAnalyzer {
                     "cyan_components" to components(cyan),
                     "yellow_components" to components(yellow),
                     "registration" to registration,
+                    "viewport_content_evidence" to mapOf(
+                        "status" to viewportContentEvidence.status.name,
+                        "reason" to viewportContentEvidence.reason,
+                        "evidence_available" to viewportContentEvidence.evidenceAvailable,
+                        "intersection_over_union" to viewportContentEvidence.intersectionOverUnion,
+                        "centroid_shift" to viewportContentEvidence.centroidShift,
+                        "width_scale" to viewportContentEvidence.widthScale,
+                        "height_scale" to viewportContentEvidence.heightScale,
+                        "scope" to viewportContentEvidence.scope
+                    ),
                     "geometry_overlap_audit" to geometryOverlapAudit,
                     "geometry" to geometry,
                     "semantic_result" to (geometry["semantic_result"] ?: "UNVERIFIED")
@@ -167,6 +180,7 @@ object MinimapAnalyzer {
         try {
             MinimapPairwiseRegistrar.reset()
             MinimapDisplayModeClassifier.reset()
+            MinimapViewportContentClassifier.reset()
         } finally {
             MinimapGeometryOverlapDiagnostic.reset()
         }

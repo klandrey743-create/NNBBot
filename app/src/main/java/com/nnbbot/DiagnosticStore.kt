@@ -64,8 +64,14 @@ object DiagnosticStore {
         val frames = File(dir, "frames/original").apply { mkdirs() }
         val frameNumber = frameSequence.incrementAndGet()
         val file = File(frames, "frame_${frameNumber}_${elapsed}.jpg")
-        val compressed = FileOutputStream(file).use {
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 82, it)
+        val compressed = try {
+            FileOutputStream(file).use {
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 82, it)
+            }
+        } catch (t: Throwable) {
+            // Never leave a partial JPEG that the exporter could count as a saved frame.
+            file.delete()
+            throw t
         }
         if (!compressed || !file.exists() || file.length() <= 0L) {
             file.delete()

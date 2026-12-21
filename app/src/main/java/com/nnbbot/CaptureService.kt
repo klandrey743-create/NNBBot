@@ -611,11 +611,18 @@ class CaptureService : Service() {
 
     override fun onDestroy() {
         watchdogHandler.removeCallbacks(watchdog)
-        if (projection != null && !finalizing) {
+        val unexpectedStop = projection != null && !finalizing
+        if (unexpectedStop) {
             DiagnosticStore.event("capture_service_destroyed_unexpectedly")
             setInactiveHealth("SERVICE_STOPPED")
         }
-        releaseResources()
+        val captureThreadDrained = releaseResources()
+        if (unexpectedStop) {
+            storeSessionState(SESSION_STATE_FAILED, DiagnosticStore.currentDirectory())
+            // If the callback drained, prepare a partial archive now. Otherwise the
+            // next process start will retry recovery from the persisted FAILED state.
+            if (captureThreadDrained) recoverInterruptedSession(applicationContext)
+        }
         super.onDestroy()
     }
 
@@ -647,12 +654,15 @@ class CaptureService : Service() {
             val appContext = context.applicationContext
             val prefs = appContext.getSharedPreferences("runtime", Context.MODE_PRIVATE)
             val state = prefs.getString(PREF_SESSION_STATE, SESSION_STATE_IDLE)
-            val wasInProgress = prefs.getBoolean("capture_active", false) ||
-                state == SESSION_STATE_RECORDING || state == SESSION_STATE_FINALIZING
-            if (!wasInProgress) return
-
             val persistedPath = prefs.getString(PREF_SESSION_DIRECTORY, null)
             val sessionDirectory = persistedPath?.let { java.io.File(it) }
+            val exportIncomplete = sessionDirectory?.isDirectory == true &&
+                (!java.io.File(sessionDirectory, "report.json").isFile ||
+                    !java.io.File(sessionDirectory, "manifest.json").isFile)
+            val wasInProgress = prefs.getBoolean("capture_active", false) ||
+                state == SESSION_STATE_RECORDING || state == SESSION_STATE_FINALIZING ||
+                (state == SESSION_STATE_FAILED && exportIncomplete)
+            if (!wasInProgress) return
             prefs.edit()
                 .putBoolean("capture_active", false)
                 .putBoolean("capture_paused", false)

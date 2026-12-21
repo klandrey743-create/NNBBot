@@ -9,6 +9,10 @@ internal class CaptureWorkerSessionGate {
     private var activeWorker: Thread? = null
     private var startInProgress = false
 
+    fun hasLiveWorker(): Boolean = synchronized(lock) {
+        startInProgress || activeWorker?.isAlive == true
+    }
+
     fun reserveStart(): Boolean = synchronized(lock) {
         if (startInProgress || activeWorker?.isAlive == true) {
             false

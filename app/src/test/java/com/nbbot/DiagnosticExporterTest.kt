@@ -33,7 +33,7 @@ class DiagnosticExporterTest {
             val directory = File(session, "frames/bot_map")
             directory.mkdirs()
             File(directory, "frame_01_100_map.json").writeText(
-                """{"source_frame":"frames/original/frame_01_100.jpg","pairwise_registration":{"status":"registration_candidate","reason":"QUALITY_GATE_PASSED","accepted_for_diagnostics":true,"source_frame":"frame_00_000.jpg","target_frame":"frame_01_100.jpg","transform_2x3":[[1.0,0.0,4.0],[0.0,1.0,2.0]],"pairwise_correspondences_sample":[[1,2,3,4,1,12.5]],"inlier_count":32,"inlier_ratio":0.8,"scale":1.0,"inlier_grid_cell_count":5}}"""
+                """{"source_frame":"frames/original/frame_01_100.jpg","pairwise_registration":{"status":"registration_candidate","reason":"QUALITY_GATE_PASSED","accepted_for_diagnostics":true,"source_frame":"frame_00_000.jpg","target_frame":"frame_01_100.jpg","transform_2x3":[[1.0,0.0,4.0],[0.0,1.0,2.0]],"pairwise_correspondences_sample":[[1,2,3,4,1,12.5]],"inlier_count":32,"inlier_ratio":0.8,"scale":1.0,"inlier_grid_cell_count":5,"anchor_chain_audit":{"status":"chain_continues","anchor_frame":"frame_00_000.jpg","last_frame":"frame_01_100.jpg","edge_count":1,"direct_comparison":{"status":"comparison_available","rms_disagreement_px":2.5,"max_disagreement_px":4.0,"scale_delta":0.01,"rotation_delta_degrees":0.5}}}}"""
             )
             File(directory, "frame_02_200_map.json").writeText(
                 """{"source_frame":"frames/original/frame_02_200.jpg","pairwise_registration":{"status":"registration_candidate","reason":"QUALITY_GATE_PASSED","accepted_for_diagnostics":true,"source_frame":"frame_01_100.jpg","target_frame":"frame_02_200.jpg","transform_2x3":[[1.0,0.0,3.0],[0.0,1.0,1.0]],"inlier_count":28,"inlier_ratio":0.7,"scale":1.0,"inlier_grid_cell_count":6}}"""
@@ -51,6 +51,14 @@ class DiagnosticExporterTest {
             val firstFrame = audit.getJSONArray("frames").getJSONObject(0)
             assertEquals("frame_00_000.jpg", firstFrame.getString("source_frame"))
             assertEquals(1, firstFrame.getJSONArray("pairwise_correspondences_sample").length())
+            val anchorAudit = firstFrame.getJSONObject("anchor_chain_audit")
+            assertEquals("chain_continues", anchorAudit.getString("status"))
+            assertEquals("comparison_available", anchorAudit.getJSONObject("direct_comparison").getString("status"))
+            val anchorSummary = summary.getJSONObject("anchor_chain_comparison_summary")
+            assertEquals(1, anchorSummary.getInt("comparison_available_count"))
+            assertEquals(true, anchorSummary.getBoolean("independent_anchor_comparison_available"))
+            assertEquals(2.5, anchorSummary.getJSONObject("comparison_metric_summary")
+                .getJSONObject("rms_disagreement_px").getDouble("median"), 0.0)
             val exportedTransform = firstFrame.getJSONArray("transform_2x3")
             assertEquals(2, exportedTransform.length())
             assertEquals(3, exportedTransform.getJSONArray(0).length())
@@ -59,6 +67,11 @@ class DiagnosticExporterTest {
                 3,
                 persistedAudit.getJSONArray("frames").getJSONObject(0)
                     .getJSONArray("transform_2x3").getJSONArray(1).length()
+            )
+            assertEquals(
+                "comparison_available",
+                persistedAudit.getJSONArray("frames").getJSONObject(0)
+                    .getJSONObject("anchor_chain_audit").getJSONObject("direct_comparison").getString("status")
             )
             val chain = summary.getJSONObject("transform_chain_audit")
             assertEquals(1, chain.getInt("segment_count"))

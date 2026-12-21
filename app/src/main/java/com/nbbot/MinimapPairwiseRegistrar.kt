@@ -27,6 +27,9 @@ object MinimapPairwiseRegistrar {
     private val orb by lazy { ORB.create(MAX_FEATURES) }
     private val matcher by lazy { BFMatcher.create(Core.NORM_HAMMING, false) }
     private val anchorChainState = MinimapAnchorChainState()
+    private var anchorKeypoints: Array<org.opencv.core.KeyPoint>? = null
+    private var anchorDescriptors: Mat? = null
+    private var anchorFrameName: String? = null
     private var previousKeypoints: Array<org.opencv.core.KeyPoint>? = null
     private var previousDescriptors: Mat? = null
     private var previousWidth = 0
@@ -40,6 +43,10 @@ object MinimapPairwiseRegistrar {
         previousWidth = 0
         previousHeight = 0
         previousFrameName = null
+        anchorDescriptors?.release()
+        anchorDescriptors = null
+        anchorKeypoints = null
+        anchorFrameName = null
         anchorChainState.reset()
     }
 
@@ -62,6 +69,7 @@ object MinimapPairwiseRegistrar {
             if (descriptors.empty() || currentPoints.isEmpty()) {
                 replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
                 anchorChainState.reset()
+                resetAnchor()
                 return@synchronized mapOf(
                     "status" to "registration_unavailable",
                     "reason" to "NO_FEATURE_DESCRIPTORS",
@@ -75,6 +83,7 @@ object MinimapPairwiseRegistrar {
             val sourceFrameName = previousFrameName
             if (oldDescriptors == null || oldPoints == null) {
                 replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
+                setAnchor(currentPoints, descriptors, currentFrameName)
                 anchorChainState.begin(currentFrameName, gray.cols(), gray.rows())
                 return@synchronized mapOf(
                     "status" to "registration_warmup",
@@ -88,6 +97,7 @@ object MinimapPairwiseRegistrar {
                 val oldHeight = previousHeight
                 replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
                 anchorChainState.reset()
+                setAnchor(currentPoints, descriptors, currentFrameName)
                 anchorChainState.begin(currentFrameName, gray.cols(), gray.rows())
                 return@synchronized mapOf(
                     "status" to "registration_rejected",
@@ -151,6 +161,8 @@ object MinimapPairwiseRegistrar {
                 if (goodMatches < 3) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
                     anchorChainState.reset()
+                    setAnchor(currentPoints, descriptors, currentFrameName)
+                    anchorChainState.begin(currentFrameName, gray.cols(), gray.rows())
                     return@synchronized rejected("TOO_FEW_MUTUAL_MATCHES", currentPoints.size, ratioTestMatches, goodMatches, sourceFrameName, currentFrameName)
                 }
 
@@ -167,6 +179,8 @@ object MinimapPairwiseRegistrar {
                 if (transform.empty() || transform.rows() != 2 || transform.cols() != 3) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
                     anchorChainState.reset()
+                    setAnchor(currentPoints, descriptors, currentFrameName)
+                    anchorChainState.begin(currentFrameName, gray.cols(), gray.rows())
                     return@synchronized rejected("RANSAC_TRANSFORM_UNAVAILABLE", currentPoints.size, ratioTestMatches, goodMatches, sourceFrameName, currentFrameName)
                 }
 
@@ -177,6 +191,8 @@ object MinimapPairwiseRegistrar {
                 if (a == null || b == null || tx == null || ty == null) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
                     anchorChainState.reset()
+                    setAnchor(currentPoints, descriptors, currentFrameName)
+                    anchorChainState.begin(currentFrameName, gray.cols(), gray.rows())
                     return@synchronized rejected("INVALID_TRANSFORM_MATRIX", currentPoints.size, ratioTestMatches, goodMatches, sourceFrameName, currentFrameName)
                 }
                 val scale = sqrt(a * a + b * b)
@@ -231,6 +247,16 @@ object MinimapPairwiseRegistrar {
                     inlierGridRowCount = inlierGridRows.size
                 )
                 val decision = MinimapRegistrationQualityGate.evaluate(evidence)
+                val directTransform = if (decision.acceptedForDiagnostics) {
+                    estimateDirectAnchorTransform(
+                        anchorDescriptors,
+                        anchorKeypoints,
+                        descriptors,
+                        currentPoints,
+                        gray.cols(),
+                        gray.rows()
+                    )
+                } else null
                 val chainAudit = if (decision.acceptedForDiagnostics &&
                     !sourceFrameName.isNullOrBlank() && !currentFrameName.isNullOrBlank()
                 ) {
@@ -239,7 +265,8 @@ object MinimapPairwiseRegistrar {
                         currentFrameName,
                         MinimapTransformChainAudit.Affine2x3(a, -b, tx, b, a, ty),
                         gray.cols(),
-                        gray.rows()
+                        gray.rows(),
+                        directTransform
                     )
                 } else {
                     anchorChainState.reset()
@@ -282,6 +309,11 @@ object MinimapPairwiseRegistrar {
                     "same_display_mode_basis" to "CONSECUTIVE_CONFIRMED_MINIMAP_FRAMES",
                     "world_map_merge_allowed" to false
                 )
+                if (!decision.acceptedForDiagnostics) {
+                    anchorChainState.reset()
+                    setAnchor(currentPoints, descriptors, currentFrameName)
+                    anchorChainState.begin(currentFrameName, gray.cols(), gray.rows())
+                }
                 replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
                 return@synchronized result
             } finally {
@@ -303,6 +335,136 @@ object MinimapPairwiseRegistrar {
             keypoints.release()
             descriptors.release()
             emptyMask.release()
+        }
+    }
+
+
+    private fun resetAnchor() {
+        anchorDescriptors?.release()
+        anchorDescriptors = null
+        anchorKeypoints = null
+        anchorFrameName = null
+    }
+
+    private fun setAnchor(
+        keypoints: Array<org.opencv.core.KeyPoint>,
+        descriptors: Mat,
+        frameName: String?
+    ) {
+        resetAnchor()
+        if (descriptors.empty() || keypoints.isEmpty() || frameName.isNullOrBlank()) return
+        anchorDescriptors = descriptors.clone()
+        anchorKeypoints = keypoints
+        anchorFrameName = frameName
+    }
+
+    /**
+     * Independent anchor -> current ORB registration. It does not use the
+     * sequential transform or its inlier correspondences.
+     */
+    private fun estimateDirectAnchorTransform(
+        sourceDescriptors: Mat?,
+        sourceKeypoints: Array<org.opencv.core.KeyPoint>?,
+        targetDescriptors: Mat,
+        targetKeypoints: Array<org.opencv.core.KeyPoint>,
+        width: Int,
+        height: Int
+    ): MinimapTransformChainAudit.Affine2x3? {
+        if (sourceDescriptors == null || sourceKeypoints == null ||
+            sourceDescriptors.empty() || sourceKeypoints.isEmpty() ||
+            targetDescriptors.empty() || targetKeypoints.isEmpty()
+        ) return null
+
+        val forward = ArrayList<MatOfDMatch>()
+        val reverse = ArrayList<MatOfDMatch>()
+        val sourcePoints = ArrayList<org.opencv.core.Point>()
+        val targetPoints = ArrayList<org.opencv.core.Point>()
+        val from = MatOfPoint2f()
+        val to = MatOfPoint2f()
+        val mask = Mat()
+        var estimated: Mat? = null
+        try {
+            matcher.knnMatch(sourceDescriptors, targetDescriptors, forward, 2)
+            matcher.knnMatch(targetDescriptors, sourceDescriptors, reverse, 2)
+            val reverseBest = HashMap<Int, Int>()
+            reverse.forEach { row ->
+                val pair = row.toArray()
+                if (pair.size >= 2 && pair[0].distance < LOWE_RATIO * pair[1].distance) {
+                    reverseBest[pair[0].queryIdx] = pair[0].trainIdx
+                }
+            }
+            forward.forEach { row ->
+                val pair = row.toArray()
+                if (pair.size < 2 || pair[0].distance >= LOWE_RATIO * pair[1].distance) return@forEach
+                val match = pair[0]
+                if (match.queryIdx !in sourceKeypoints.indices ||
+                    match.trainIdx !in targetKeypoints.indices ||
+                    reverseBest[match.trainIdx] != match.queryIdx
+                ) return@forEach
+                sourcePoints.add(sourceKeypoints[match.queryIdx].pt)
+                targetPoints.add(targetKeypoints[match.trainIdx].pt)
+            }
+            if (sourcePoints.size < MinimapRegistrationQualityGate.MIN_INLIERS) return null
+            from.fromList(sourcePoints)
+            to.fromList(targetPoints)
+            estimated = Calib3d.estimateAffinePartial2D(
+                from, to, mask, Calib3d.RANSAC,
+                RANSAC_REPROJECTION_THRESHOLD_PX,
+                RANSAC_MAX_ITERATIONS, RANSAC_CONFIDENCE,
+                RANSAC_REFINE_ITERATIONS
+            )
+            val matrix = estimated ?: return null
+            if (matrix.empty() || matrix.rows() != 2 || matrix.cols() != 3) return null
+            val a = matrix.get(0, 0)?.firstOrNull() ?: return null
+            val b = matrix.get(1, 0)?.firstOrNull() ?: return null
+            val tx = matrix.get(0, 2)?.firstOrNull() ?: return null
+            val ty = matrix.get(1, 2)?.firstOrNull() ?: return null
+            val residuals = ArrayList<Double>()
+            val cells = HashSet<Int>()
+            val columns = HashSet<Int>()
+            val rows = HashSet<Int>()
+            var inliers = 0
+            for (i in sourcePoints.indices) {
+                if (mask.get(i, 0)?.firstOrNull()?.toInt() != 1) continue
+                inliers++
+                val p = sourcePoints[i]
+                val q = targetPoints[i]
+                residuals.add(kotlin.math.hypot(a * p.x - b * p.y + tx - q.x, b * p.x + a * p.y + ty - q.y))
+                val col = (p.x / width * 4.0).toInt().coerceIn(0, 3)
+                val row = (p.y / height * 4.0).toInt().coerceIn(0, 3)
+                cells.add(row * 4 + col)
+                columns.add(col)
+                rows.add(row)
+            }
+            val scale = sqrt(a * a + b * b)
+            val rotation = Math.toDegrees(atan2(b, a))
+            val evidence = MinimapRegistrationEvidence(
+                viewportWidth = width,
+                viewportHeight = height,
+                inlierCount = inliers,
+                inlierRatio = inliers.toDouble() / sourcePoints.size,
+                medianReprojectionErrorPx = median(residuals),
+                scale = scale,
+                rotationDegrees = rotation,
+                translationXpx = tx,
+                translationYpx = ty,
+                sameDisplayMode = true,
+                inlierGridCellCount = cells.size,
+                inlierGridColumnCount = columns.size,
+                inlierGridRowCount = rows.size
+            )
+            if (!MinimapRegistrationQualityGate.evaluate(evidence).acceptedForDiagnostics) return null
+            return MinimapTransformChainAudit.Affine2x3(a, -b, tx, b, a, ty)
+                .takeIf { it.isFinite() }
+        } catch (_: Throwable) {
+            return null
+        } finally {
+            forward.forEach { it.release() }
+            reverse.forEach { it.release() }
+            from.release()
+            to.release()
+            mask.release()
+            estimated?.release()
         }
     }
 

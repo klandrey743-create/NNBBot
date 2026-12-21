@@ -64,17 +64,20 @@ object DiagnosticStore {
         val frames = File(dir, "frames/original").apply { mkdirs() }
         val frameNumber = frameSequence.incrementAndGet()
         val file = File(frames, "frame_${frameNumber}_${elapsed}.jpg")
+        val temporary = File(frames, "${file.name}.tmp")
+        temporary.delete()
         val compressed = try {
-            FileOutputStream(file).use {
+            FileOutputStream(temporary).use {
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 82, it)
             }
         } catch (t: Throwable) {
-            // Never leave a partial JPEG that the exporter could count as a saved frame.
-            file.delete()
+            temporary.delete()
             throw t
         }
-        if (!compressed || !file.exists() || file.length() <= 0L) {
-            file.delete()
+        if (!compressed || !temporary.isFile || temporary.length() <= 0L ||
+            !commitFrameTempFile(temporary, file)
+        ) {
+            temporary.delete()
             return null
         }
         trimFrames(frames)
@@ -85,6 +88,11 @@ object DiagnosticStore {
             "bytes" to file.length()
         ))
         return file
+    }
+
+    internal fun commitFrameTempFile(temporary: File, target: File): Boolean {
+        if (!temporary.isFile || target.exists()) return false
+        return temporary.renameTo(target)
     }
 
     private fun trimFrames(directory: File) {

@@ -23,7 +23,7 @@ The `quality` job runs, in order:
 
 - `gradle --no-daemon testDebugUnitTest`
 - `gradle --no-daemon lintDebug`
-- an OBSERVE-only source-boundary check that fails if `dispatchGesture`, `dispatchTap`, `canPerformGestures` or `NnbAccessibilityService` reappears under `app/src/main`
+- an OBSERVE-only source-boundary check that fails if `AccessibilityService`, `GestureDescription`, `android.accessibilityservice`, `dispatchGesture`, `dispatchTap` or `canPerformGestures` reappears under `app/src/main`
 
 The signed release job has `needs: quality` and cannot run unless the complete quality job succeeds.
 

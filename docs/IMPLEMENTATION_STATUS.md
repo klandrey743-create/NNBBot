@@ -4,7 +4,7 @@
 **Основная ветка:** `main`  
 **Последний merged PR:** [#25 — OBSERVE-only safety and gated release workflow](https://github.com/klandrey743-create/NNBBot/pull/25)  
 **Текущая ветка:** `main`; PR #25 уже включён в неё.  
-**Проверка после merge:** PR CI run [#391](https://github.com/klandrey743-create/NNBBot/actions/runs/50754275739) прошёл; итоговый main CI после merge необходимо дождаться в Actions.
+**Проверка после merge:** PR CI run [#391](https://github.com/klandrey743-create/NNBBot/actions/runs/50754275739) и main CI run [#398](https://github.com/klandrey743-create/NNBBot/actions/runs/50754839689) завершились успешно; в main run прошли Unit Tests, Lint, Python heredoc syntax и OBSERVE-only source guard.
 **Режим приложения:** OBSERVE-only
 
 > PR #25 уже объединён в main. Успешный CI подтверждает только те проверки, которые реально выполнялись; он не подтверждает корректность распознавания и жизненного цикла на реальном устройстве.
@@ -66,7 +66,7 @@
 2. **ORB/RANSAC не доказывают семантическую идентичность точек.** Хорошие метрики могут возникнуть на повторяющихся UI-элементах или overlay. Нужны размеченные пары и визуальный аудит соответствий.
 3. **Модель преобразования ограничена similarity transform** (перенос, поворот, равномерный масштаб). Не считать её универсальной для любого изменения игрового отображения.
 4. **Пороги quality gate эвристические.** Они не откалиброваны на независимом размеченном наборе пар.
-5. **Нет физической проверки после PR #21–#24 на целевом устройстве.** Последняя известная диагностическая сессия `session-20261220-123118-4940` предшествует PR #20.
+5. **Нет физической проверки после PR #21–#25 на целевом устройстве.** Последняя известная диагностическая сессия `session-20261220-123118-4940` предшествует PR #20. Историческая запись 18.12.2026 дополнительно выявила визуально разные layout-пары с сильными ORB/RANSAC метриками; см. `OFFLINE_REGISTRATION_BASELINE.md`.
 6. **Нет подтверждённой семантики карты, маркера игрока, графа проходимости или планировщика.**
 7. **CI не проверяет** визуальную точность, скорость OpenCV на целевом устройстве, тепловую/ресурсную нагрузку и реальную стабильность захвата.
 
@@ -83,7 +83,7 @@
 
 - PR #21, #23, #24 и #25 merged в `main`. PR #21 содержит capture lifecycle, worker gate, RGBA packing, atomic frame commit и fail-closed display-mode evidence.
 - PR #25 добавил непубликующий verifier signing bundle, единый PKCS12 контракт, удаление AccessibilityService/gesture path, map summary schema 2, проверки inline Python и signed candidate artifact по умолчанию; публикация вынесена в отдельный job и требует `publish_release=true`.
-- PR CI run #391 прошёл Unit Tests, Lint, синтаксическую проверку Python heredoc в workflows и OBSERVE-only source guard. Main CI после merge — обязательная отдельная проверка.
+- PR CI run #391 и main CI run #398 прошли Unit Tests, Lint, синтаксическую проверку Python heredoc в workflows и OBSERVE-only source guard. В main run jobs сборки APK и публикации были штатно пропущены.
 - Проверка текущего секрета ещё не выполнена; verifier необходимо вручную запустить на `main`.
 - Ни candidate APK, ни публичный Release в рамках PR #25 не собирались и не публиковались.
 - Recovery после принудительного завершения процесса и весь capture/update flow требуют отдельной проверки на Android-устройстве.
@@ -98,6 +98,8 @@
 - Сверить документацию и тесты с реальными контрактами.
 
 ### B. Усилить офлайн-валидацию
+- Новая проверка записи 18.12.2026 выявила пару 81.0→82.8 s: 103/103 RANSAC inliers и прохождение всех числовых порогов при визуально отличающемся layout. Текущий production gate всё ещё отклоняет пару из-за отсутствия display-mode evidence.
+- Не включать display-mode evidence без дополнительного независимого content-consistency gate.
 - Подготовить размеченные пары: стабильный viewport, pan, zoom, overlay, переход экрана, смена уровня.
 - Визуализировать inliers/outliers на исходных кадрах.
 - Посчитать false accept / false reject и распределения ошибок.

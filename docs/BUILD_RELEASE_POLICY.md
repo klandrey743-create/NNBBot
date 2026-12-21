@@ -26,6 +26,7 @@ The `quality` job runs, in order:
 
 - `gradle --no-daemon testDebugUnitTest`
 - `gradle --no-daemon lintDebug`
+- syntax compilation of every embedded Python heredoc in `.github/workflows/*.yml` (without executing the scripts or accessing secrets)
 - an OBSERVE-only source-boundary check that fails if `AccessibilityService`, `GestureDescription`, `android.accessibilityservice`, `dispatchGesture`, `dispatchTap` or `canPerformGestures` reappears under `app/src/main`
 
 The signed candidate build has `needs: quality` and cannot run unless the complete quality job succeeds.

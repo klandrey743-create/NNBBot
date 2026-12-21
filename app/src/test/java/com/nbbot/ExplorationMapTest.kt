@@ -118,6 +118,6 @@ class ExplorationMapTest {
         val states = map.summary()["state_rows"] as List<*>
         assertEquals("UEUU", states[0])
         assertEquals("UUUU", states[1])
-        assertEquals("GEOMETRY_CANDIDATE_NOT_VERIFIED_WALKABLE", map.summary()["semantic_result"])
+        assertEquals("GEOMETRY_CANDIDATE_NOT_VERIFIED_WALKABLE_OR_OCCUPIED", map.summary()["semantic_result"])
     }
 }

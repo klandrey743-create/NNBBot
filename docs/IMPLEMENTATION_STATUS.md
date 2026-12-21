@@ -2,8 +2,8 @@
 
 **Дата актуализации:** 21 декабря 2026  
 **Основная ветка:** `main`  
-**Последний merged PR:** [#27 — diagnostic minimap geometry overlap audit](https://github.com/klandrey743-create/NNBBot/pull/27)  
-**Текущая основная ветка:** `main`; PR #27 объединён коммитом `7fb63ce60a00d82bedc33dbd462a0532ca894539`.  
+**Последний merged PR:** [#28 — Fix existing Android keystore type compatibility](https://github.com/klandrey743-create/NNBBot/pull/28)  
+**Текущая основная ветка:** `main`; PR #28 объединён коммитом `672d36e46e29d9710a0136fa593a0195074759c6`.  
 **Проверки после merge:** main CI run [#398](https://github.com/klandrey743-create/NNBBot/actions/runs/50754839689) прошёл; после PR #26 main CI run [#404](https://github.com/klandrey743-create/NNBBot/actions/runs/50760549261) также прошёл Unit Tests, Lint, Python heredoc syntax и OBSERVE-only source guard. PR #26 merged.
 **Режим приложения:** OBSERVE-only
 
@@ -91,19 +91,21 @@
 ## Проверки
 
 - PR #27 merged; PR CI #420 — SUCCESS (Unit Tests, Lint, Python workflow syntax, OBSERVE-only source guard).
+- PR #28 merged; PR CI #422 — SUCCESS (Unit Tests, Android Lint, embedded workflow Python syntax, OBSERVE-only source guard). Main CI run #423 was started by the merge; its final result is tracked separately.
 - PR #26 объединён; main CI run #404 прошёл Unit Tests, Lint, workflow Python syntax и OBSERVE-only guard.
 - PR #27 содержит диагностическую доработку; merge выполнен после успешного PR CI #420.
 - PR #21, #23, #24 и #25 merged в `main`. PR #21 содержит capture lifecycle, worker gate, RGBA packing, atomic frame commit и fail-closed display-mode evidence.
 - PR #25 добавил непубликующий verifier signing bundle, удаление AccessibilityService/gesture path, map summary schema 2, проверки inline Python и signed candidate artifact по умолчанию; публикация вынесена в отдельный job и требует `publish_release=true`. Изначальная реализация до PR #25 передавала `storeType` из секрета напрямую в Gradle, без ограничения PKCS12.
 - PR CI run #391 и main CI run #398 прошли Unit Tests, Lint, синтаксическую проверку Python heredoc в workflows и OBSERVE-only source guard. В main run jobs сборки APK и публикации были штатно пропущены.
-- Запуск verifier #50770387559 завершился на предварительной проверке типа: секрет содержит `storeType`, отличный от PKCS12; до сравнения сертификата APK проверка не дошла. Это не доказывает повреждение или потерю ключа. Исправление в ветке `fix/signing-keystore-type-compat` сохраняет тип из существующего bundle и поддерживает JKS/PKCS12; повторная проверка сертификата ещё не выполнена.
+- Запуск verifier #50770387559 завершился на предварительной проверке типа: до сравнения сертификата APK проверка не дошла. Это не доказывает повреждение или потерю ключа. PR #28 исправил verifier и Android CI: теперь используется исходный `storeType` из bundle; поддерживаются только JKS/PKCS12. Повторная проверка сертификата ещё не выполнена.
 - Ни candidate APK, ни публичный Release в рамках PR #25 не собирались и не публиковались.
 - Recovery после принудительного завершения процесса и весь capture/update flow требуют отдельной проверки на Android-устройстве.
 
 ## Подпись и обновление APK
 
 - Релиз `build-222-1` опубликован 20.12.2026; его APK SHA-256 и manifest digest сохранены в истории релиза. Исторический workflow до PR #25 принимал `storeType` из `ANDROID_SIGNING_BUNDLE` и передавал его Gradle без принудительной замены на PKCS12. Поэтому ограничение PKCS12, добавленное позднее, не является доказательством того, что существующий ключ должен быть PKCS12.
-- Исправление verifier и Android CI должно принимать только явно поддерживаемые `JKS` или `PKCS12`, использовать тип из существующего секрета и затем сравнивать SHA-256 сертификата с последним опубликованным APK. Никакая генерация/ротация ключа не выполняется.
+- PR #28 в `main` принимает только явно поддерживаемые `JKS` или `PKCS12`, использует тип из существующего секрета и сравнивает SHA-256 сертификата с последним опубликованным APK. Никакая генерация/ротация ключа не выполняется.
+- Workflow verifier остаётся доступен для ручного запуска и получает узкий автоматический push-trigger только при изменении самого `.github/workflows/verify-signing-key.yml`. Этот trigger запускает только read-only проверку ключа; APK не собирается и Release не публикуется.
 - До успешного совпадения сертификата нельзя собирать кандидат для установки поверх приложения. Секреты, пароль и содержимое keystore не выводить в логи и не запрашивать у пользователя.
 
 ## Следующие этапы
@@ -125,7 +127,7 @@
 - Проверить anchor-chain composition против независимых прямых оценок.
 
 ### C. Проверить на устройстве
-- После успешного main CI вручную запустить signing verifier на `main`.
+- После merge PR с узким push-trigger signing verifier автоматически запускается на `main` при изменении самого workflow; проверить его PASS до запуска candidate build.
 - Вручную запустить `Android CI` на `main` с `publish_release=false`; скачать `NNBBot-signed-release-candidate` и установить его поверх существующего приложения без предварительного удаления.
 - Получить свежую диагностическую сессию и проверить capture, recovery, export и OBSERVE-only поведение.
 - Проверить качество кадров, время обработки, ошибки, регистрацию и экспорт.

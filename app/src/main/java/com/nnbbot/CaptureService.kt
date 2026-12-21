@@ -560,7 +560,8 @@ class CaptureService : Service() {
             oldCaptureThread?.quitSafely()
             if (oldCaptureThread != null && Thread.currentThread() !== oldCaptureThread) {
                 try {
-                    oldCaptureThread.join(5_000L)
+                    // Keep the main-thread stop path below Android's input-dispatch timeout.
+                    oldCaptureThread.join(2_000L)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                     drained = false

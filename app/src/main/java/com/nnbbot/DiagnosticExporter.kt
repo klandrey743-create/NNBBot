@@ -41,6 +41,7 @@ object DiagnosticExporter {
                 frozenSession ?: root.listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.lastModified() }
                     ?: return null
             }
+            removeTemporaryArtifacts(session)
             createAnalysisOverview(session)
             createAdditionalOverviews(session)
             val registrationAudit = createRegistrationAudit(session)
@@ -189,6 +190,12 @@ object DiagnosticExporter {
             .put("world_map_ready", false)
         File(session, "registration_audit.json").writeText(output.toString(2))
         return output
+    }
+
+    private fun removeTemporaryArtifacts(session: File) {
+        session.walkTopDown()
+            .filter { it.isFile && (it.extension.equals("tmp", true) || it.extension.equals("part", true)) }
+            .forEach { it.delete() }
     }
 
     private fun createAnalysisOverview(session: File) {

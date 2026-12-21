@@ -31,6 +31,46 @@ class MinimapRegistrationSessionAuditTest {
         assertEquals(false, result["world_map_ready"])
     }
 
+    @Test fun summarizesIndependentAnchorComparisonAvailabilityAndErrors() {
+        val frames = listOf(
+            mapOf<String, Any?>(
+                "status" to "registration_candidate",
+                "anchor_chain_audit" to mapOf(
+                    "status" to "chain_continues",
+                    "direct_comparison" to mapOf(
+                        "status" to "comparison_available",
+                        "rms_disagreement_px" to 2.0,
+                        "max_disagreement_px" to 4.0,
+                        "scale_delta" to 0.01,
+                        "rotation_delta_degrees" to 0.5
+                    )
+                )
+            ),
+            mapOf<String, Any?>(
+                "status" to "registration_candidate",
+                "anchor_chain_audit" to mapOf(
+                    "status" to "chain_continues",
+                    "direct_comparison" to mapOf(
+                        "status" to "comparison_unavailable",
+                        "reason" to "DIRECT_ANCHOR_REGISTRATION_UNAVAILABLE"
+                    )
+                )
+            )
+        )
+        val result = MinimapRegistrationSessionAudit.summarize(frames)
+        val summary = result["anchor_chain_comparison_summary"] as Map<*, *>
+        assertEquals(1, summary["comparison_available_count"])
+        assertEquals(1, summary["comparison_unavailable_count"])
+        assertEquals(true, summary["independent_anchor_comparison_available"])
+        val metrics = summary["comparison_metric_summary"] as Map<*, *>
+        val rms = metrics["rms_disagreement_px"] as Map<*, *>
+        assertEquals(2.0, rms["median"])
+        val chain = result["transform_chain_audit"] as Map<*, *>
+        assertEquals(true, chain["independent_anchor_comparison_available"])
+        assertEquals(false, summary["world_map_merge_allowed"])
+        assertEquals(false, summary["world_map_ready"])
+    }
+
     @Test fun emptySessionProducesExplicitZeroCountsAndSafeFlags() {
         val result = MinimapRegistrationSessionAudit.summarize(emptyList())
         assertEquals(0, result["frame_registration_count"])

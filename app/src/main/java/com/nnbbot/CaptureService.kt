@@ -86,6 +86,12 @@ class CaptureService : Service() {
             DiagnosticStore.event("capture_start_ignored", mapOf("reason" to "already_active"))
             return
         }
+        if (!reserveCaptureStart()) {
+            DiagnosticStore.event("capture_start_ignored", mapOf(
+                "reason" to "previous_capture_worker_still_running_or_starting"
+            ))
+            return
+        }
         // A new capture session must never inherit ORB descriptors or a transform anchor.
         MinimapPairwiseRegistrar.reset()
         DiagnosticStore.clearCurrentSession()
@@ -121,6 +127,7 @@ class CaptureService : Service() {
         val data = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(RESULT_DATA, Intent::class.java)
         else @Suppress("DEPRECATION") (intent.getParcelableExtra(RESULT_DATA) as? Intent)
         if (data == null) {
+            releaseCaptureStartReservation()
             DiagnosticStore.event("capture_start_failed", mapOf("reason" to "missing_projection_consent"))
             setInactiveHealth("START_FAILED")
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -143,8 +150,14 @@ class CaptureService : Service() {
             captureWidth = width
             captureHeight = height
 
-            captureThread = HandlerThread("NNBBot-Capture").also { it.start() }
-            captureHandler = Handler(captureThread!!.looper)
+            val worker = HandlerThread("NNBBot-Capture")
+            synchronized(captureWorkerLock) {
+                activeCaptureWorker = worker
+                captureThread = worker
+                worker.start()
+                captureStartInProgress = false
+            }
+            captureHandler = Handler(worker.looper)
             reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, IMAGE_READER_MAX_IMAGES)
             reader!!.setOnImageAvailableListener({ onImageAvailable(it) }, captureHandler)
 
@@ -197,6 +210,7 @@ class CaptureService : Service() {
             watchdogHandler.removeCallbacks(watchdog)
             watchdogHandler.postDelayed(watchdog, WATCHDOG_INTERVAL_MS)
         } catch (t: Throwable) {
+            releaseCaptureStartReservation()
             DiagnosticStore.event("capture_start_failed", mapOf(
                 "error" to t.javaClass.simpleName, "message" to (t.message ?: "")
             ))
@@ -312,17 +326,20 @@ class CaptureService : Service() {
 
     private fun imageToBitmap(image: Image): Bitmap? {
         val plane = image.planes.firstOrNull() ?: return null
-        val buffer: ByteBuffer = plane.buffer
-        val pixelStride = plane.pixelStride
-        val rowPadding = plane.rowStride - pixelStride * image.width
-        val paddedWidth = image.width + rowPadding / pixelStride
-        val padded = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
-        return try {
-            buffer.rewind()
-            padded.copyPixelsFromBuffer(buffer)
-            Bitmap.createBitmap(padded, 0, 0, image.width, image.height)
-        } finally {
-            padded.recycle()
+        val packedPixels = Rgba8888BufferPacker.pack(
+            plane.buffer,
+            image.width,
+            image.height,
+            plane.rowStride,
+            plane.pixelStride
+        ) ?: return null
+        return Bitmap.createBitmap(image.width, image.height, Bitmap.Config.ARGB_8888).also { bitmap ->
+            try {
+                bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(packedPixels))
+            } catch (t: Throwable) {
+                bitmap.recycle()
+                throw t
+            }
         }
     }
 
@@ -582,6 +599,22 @@ class CaptureService : Service() {
         }
     }
 
+    private fun reserveCaptureStart(): Boolean = synchronized(captureWorkerLock) {
+        if (captureStartInProgress || activeCaptureWorker?.isAlive == true) {
+            false
+        } else {
+            activeCaptureWorker = null
+            captureStartInProgress = true
+            true
+        }
+    }
+
+    private fun releaseCaptureStartReservation() {
+        synchronized(captureWorkerLock) {
+            captureStartInProgress = false
+        }
+    }
+
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -601,6 +634,10 @@ class CaptureService : Service() {
     }
 
     companion object {
+        private val captureWorkerLock = Any()
+        private var activeCaptureWorker: HandlerThread? = null
+        private var captureStartInProgress = false
+
         const val START = "com.nnbbot.capture.START"
         const val STOP = "com.nnbbot.capture.STOP"
         const val PAUSE = "com.nnbbot.capture.PAUSE"

@@ -4,7 +4,7 @@
 **Репозиторий:** https://github.com/klandrey743-create/NNBBot  
 **Основная ветка:** `main`  
 **Последний merged PR:** [#26](https://github.com/klandrey743-create/NNBBot/pull/26)  
-**Текущая ветка:** `main`; PR #25 включён в неё.  
+**Текущая основная ветка:** `main`; PR #27 находится в `feat/minimap-geometry-overlap-audit` и ещё не merged.  
 **CI:** PR #26 run [#403](https://github.com/klandrey743-create/NNBBot/actions/runs/50757905690), main run [#404](https://github.com/klandrey743-create/NNBBot/actions/runs/50760549261) — success.
 
 Этот документ — единая актуальная точка входа для продолжения разработки. При расхождении с историческими записями ниже приоритет имеют разделы «Текущее состояние» и «Инварианты». История PR и старые экспериментальные наблюдения не являются описанием текущего состояния.
@@ -23,7 +23,7 @@
 
 
 - PR #26 merged; CI #403 and main CI #404 passed all configured quality checks. The offline baseline now includes positive same-geometry, different-layout and possible low-texture/occlusion spot checks.
-- PR #27 (feature branch `feat/minimap-geometry-overlap-audit`) adds a separate per-frame direct-overlap diagnostic for consecutive 48×48 candidate masks. It reports counts, IoU, containment, Dice, area ratio and centroid distance with no thresholds or map-registration decision. ORB rejection does not suppress it; lifecycle gaps reset it. The diagnostic is being persisted as per-frame JSON schema 7 and in `registration_audit.json`. PR #27 CI run #413 passed Unit Tests, Android Lint, workflow Python syntax and OBSERVE-only source guard at the full implementation+documentation head. PR #27 remains open and unmerged pending final review.
+- PR #27 (feature branch `feat/minimap-geometry-overlap-audit`) adds a separate per-frame direct-overlap diagnostic for consecutive 48×48 candidate masks. It reports counts, IoU, containment, Dice, area ratio and centroid distance with no thresholds or map-registration decision. ORB rejection does not suppress it; lifecycle gaps reset it. The diagnostic is being persisted as per-frame JSON schema 7 and in `registration_audit.json`. PR #27 CI run #416 passed Unit Tests, Android Lint, workflow Python syntax and OBSERVE-only source guard on final head `8eebc7718d6acca58bdb90dc3b41a2a1e5687457`. PR #27 remains open and unmerged pending final review.
 
 ## 1. Что строим
 

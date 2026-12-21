@@ -645,14 +645,14 @@ class CaptureService : Service() {
          */
         fun recoverInterruptedSession(context: Context) {
             val appContext = context.applicationContext
-            val prefs = appContext.getSharedPreferences("runtime", MODE_PRIVATE)
+            val prefs = appContext.getSharedPreferences("runtime", Context.MODE_PRIVATE)
             val state = prefs.getString(PREF_SESSION_STATE, SESSION_STATE_IDLE)
             val wasInProgress = prefs.getBoolean("capture_active", false) ||
                 state == SESSION_STATE_RECORDING || state == SESSION_STATE_FINALIZING
             if (!wasInProgress) return
 
             val persistedPath = prefs.getString(PREF_SESSION_DIRECTORY, null)
-            val sessionDirectory = persistedPath?.let(::java.io.File)
+            val sessionDirectory = persistedPath?.let { java.io.File(it) }
             prefs.edit()
                 .putBoolean("capture_active", false)
                 .putBoolean("capture_paused", false)

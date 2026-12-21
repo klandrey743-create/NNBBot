@@ -139,12 +139,12 @@ class CaptureService : Service() {
             surfaceRecoveryResult = "NOT_ATTEMPTED"
             surfaceRecoveryAttempted.set(false)
             resetCaptureStats()
+            // Keep the previous completed archive pointer until a new session directory
+            // has actually been created. A failure before beginSession() must not orphan it.
             getSharedPreferences("runtime", Context.MODE_PRIVATE).edit()
                 .putBoolean("capture_active", false)
                 .putBoolean("capture_paused", false)
                 .putString("capture_health", "STARTING")
-                .putString(PREF_SESSION_STATE, SESSION_STATE_IDLE)
-                .remove(PREF_SESSION_DIRECTORY)
                 .apply()
 
             createNotificationChannel()
@@ -235,11 +235,16 @@ class CaptureService : Service() {
             val captureThreadDrained = releaseResources()
             // Export only after the worker has actually stopped. A failed drain must
             // leave the directory untouched rather than race a still-running callback.
-            val sessionDirectory = if (captureThreadDrained && DiagnosticStore.currentDirectory() != null) {
-                DiagnosticExporter.export(this)
-            } else null
-            if (sessionDirectory != null) storeSessionState(SESSION_STATE_READY, sessionDirectory)
-            else storeSessionState(SESSION_STATE_FAILED, DiagnosticStore.currentDirectory())
+            val activeSessionDirectory = DiagnosticStore.currentDirectory()
+            if (activeSessionDirectory != null) {
+                val sessionDirectory = if (captureThreadDrained) DiagnosticExporter.export(this) else null
+                if (sessionDirectory != null) storeSessionState(SESSION_STATE_READY, sessionDirectory)
+                else storeSessionState(SESSION_STATE_FAILED, activeSessionDirectory)
+            } else {
+                // Projection/reader startup failed before beginSession(). Preserve the
+                // prior READY/UPLOADED archive state and its persisted directory pointer.
+                DiagnosticStore.event("capture_start_failed_before_session_created")
+            }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }

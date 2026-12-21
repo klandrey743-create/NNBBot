@@ -33,7 +33,7 @@ The experiment compared sequential registration composition against an independe
 ## Observations
 
 - In the stable segment, direct anchor estimates were available for eight subsequent samples.
-- RMS disagreement between composed and direct transforms was approximately 0.02–0.38 px across those comparisons.
+- The comparison values below are produced by the committed offline tool; RMS is measured over a 6 × 5 grid of points in the content crop.
 - A repeatable pass over samples at 1.8-second intervals produced the following direct-anchor evidence. RMS is the root-mean-square Euclidean difference between direct and composed transforms evaluated on a 6 × 5 grid of points inside the content crop.
 
 | Target time | Direct matches | Direct RANSAC inliers | RMS disagreement |
@@ -41,15 +41,27 @@ The experiment compared sequential registration composition against an independe
 | 46.8 s | 469 | 469 | 0.000 px |
 | 48.6 s | 360 | 360 | 0.017 px |
 | 50.4 s | 472 | 471 | 0.017 px |
-| 52.2 s | 145 | 143 | 0.089 px |
-| 54.0 s | 41 | 40 | 0.114 px |
-| 55.8 s | 75 | 72 | 0.187 px |
-| 57.6 s | 65 | 63 | 0.137 px |
-| 59.4 s | 82 | 79 | 0.309 px |
+| 52.2 s | 145 | 143 | 0.088 px |
+| 54.0 s | 41 | 40 | 0.115 px |
+| 55.8 s | 75 | 72 | 0.185 px |
+| 57.6 s | 65 | 63 | 0.138 px |
+| 59.4 s | 82 | 79 | 0.306 px |
 | 61.2 s | 24 | 24 | unavailable (below 25-inlier minimum) |
 
 - At 61.2 s, the direct estimate had 24 inliers, below the configured minimum of 25; the comparison was correctly treated as unavailable rather than accepted.
 - This is useful evidence that the tested transform direction and composition convention agree on this particular stable segment.
+
+## Reproducing the experiment
+
+The repository includes `tools/offline_registration_check.py`. Install Python 3, NumPy, and OpenCV (for example, `pip install numpy opencv-python`), then run:
+
+```bash
+python tools/offline_registration_check.py recording.mp4 \
+  --start-seconds 45 --step-seconds 1.8 --samples 10 \
+  --output registration-report.json
+```
+
+The default crop coordinates and estimator parameters match the experiment above. Override `--minimap-roi` and `--content-roi` when the recording uses another screen resolution or minimap placement. The script reports sequential-edge and direct-anchor inliers separately; it withholds RMS comparison if the sequential chain breaks or the direct estimate has fewer than the minimum inliers.
 
 ## What this does not prove
 

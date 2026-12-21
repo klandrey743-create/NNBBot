@@ -517,12 +517,12 @@ class CaptureService : Service() {
     }
 
     private fun resetMinimapRegistrationOnCaptureThread(afterReset: (() -> Unit)? = null) {
-        val reset = {
+        val reset = Runnable {
             MinimapPairwiseRegistrar.reset()
             afterReset?.invoke()
         }
         val handler = captureHandler
-        if (handler == null || !handler.post(reset)) reset()
+        if (handler == null || !handler.post(reset)) reset.run()
     }
 
     private fun releaseResources() {

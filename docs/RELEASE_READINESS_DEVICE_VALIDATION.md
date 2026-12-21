@@ -1,6 +1,6 @@
 # Release readiness and real-device validation
 
-**Baseline:** `main` at `f1030362aa7d7a4a9118a706c85ed89fe3fa78f8` (PR #21 squash-merged).  
+**Baseline:** `main` after PR #23 (`9bcce43386184853a430a8e0335b434590b78670`); PR #21 and PR #23 are squash-merged.  
 **Purpose:** define evidence required before publishing a release APK or calling the app ready for daily use.
 
 > CI success is necessary but not sufficient. Unit tests and Android Lint do not exercise MediaProjection, Android foreground-service policy, FileProvider installation, actual APK signing continuity, or recovery on a physical device.
@@ -12,16 +12,17 @@
 - The signed production APK job was skipped; no release APK was produced by that run.
 - No physical-device integration test has been recorded for this commit.
 - Release application ID is `com.nbbot.debug`; debug application ID is `com.nbbot.debug.dev`.
-- The release workflow requires repository secret `ANDROID_SIGNING_BUNDLE`. Its availability and validity cannot be established by repository source inspection.
-- The release workflow compares the candidate signer with the latest published APK and fails closed on mismatch unless the one-time migration input is explicitly enabled.
-- The last published release known to this project is `build-222-1`. The previous signing key may have been an ephemeral runner key; inspect the actual installed app and signer before deciding whether migration is needed.
+- The last published release `build-222-1` was produced by successful Actions run [50605118495](https://github.com/klandrey743-create/NNBBot/actions/runs/50605118495). Its logs show `Decode permanent signing key` succeeded, `ANDROID_SIGNING_BUNDLE` was present, and the APK signer SHA-256 was `ee8cd83b4a4bdb0e40b6731d65c7dc5b76eebfde7779ebe7c125b0bb78da1573`.
+- Therefore, there is direct evidence that the repository secret and permanent signing bundle were available and used for the last published release. The earlier suggestion that this APK may have used an ephemeral runner key was incorrect.
+- The current workflow compares the candidate signer with the latest published APK and fails closed on mismatch unless the one-time migration input is explicitly enabled. Do not generate a new key or perform a signing migration unless a real comparison proves it is necessary.
+- The secret's current value cannot be read through repository source inspection, but the successful build log proves it was usable for `build-222-1`.
 
 ## Release gates
 
 ### Gate 1 — signing and package preflight
 
-- [ ] Repository secret `ANDROID_SIGNING_BUNDLE` exists and contains the expected JSON fields: `keystoreBase64`, `storePassword`, `keyPassword`, `keyAlias`, `storeType`.
-- [ ] The permanent PKCS12 keystore and secret payload are backed up securely by the owner. Never commit them or send them in chat.
+- [x] Historical evidence: `ANDROID_SIGNING_BUNDLE` was present and successfully decoded for release `build-222-1` (Actions run 222).
+- [ ] Confirm the existing permanent keystore and bundle are securely backed up. Do not generate a replacement key just because a new release workflow is being prepared; never commit the key or send it in chat.
 - [ ] Candidate APK package name is exactly `com.nbbot.debug`.
 - [ ] Candidate versionCode is greater than the latest published versionCode.
 - [ ] Candidate APK signature is verified with apksigner.
@@ -93,4 +94,4 @@ For every device run, record:
 
 ## Release decision
 
-A successful CI run alone does **not** authorize release. Publish only when Gates 1–4 pass on the intended phone and Gate 5 confirms the observe-only invariants. If signing migration is needed, treat it as a separate, explicitly approved one-time installation event. Do not claim device validation until a test report with actual device evidence exists.
+A successful CI run alone does **not** authorize release. Publish only when Gates 1–4 pass on the intended phone and Gate 5 confirms the observe-only invariants. Do not assume signing migration is needed: the last published release was signed with the permanent bundle (SHA-256 above). Only consider migration if the actual candidate signer differs from that published certificate, and then treat it as a separate, explicitly approved one-time installation event. Do not claim device validation until a test report with actual device evidence exists.

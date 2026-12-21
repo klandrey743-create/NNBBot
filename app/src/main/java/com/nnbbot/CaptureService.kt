@@ -92,6 +92,7 @@ class CaptureService : Service() {
             ))
             return
         }
+        try {
         // A new capture session must never inherit ORB descriptors or a transform anchor.
         MinimapPairwiseRegistrar.reset()
         DiagnosticStore.clearCurrentSession()
@@ -135,7 +136,6 @@ class CaptureService : Service() {
             return
         }
 
-        try {
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val activeProjection = manager.getMediaProjection(resultCode, data)
                 ?: throw IllegalStateException("MediaProjection unavailable")

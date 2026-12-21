@@ -1,7 +1,7 @@
 # Android device validation checklist
 
 Status: prepared for manual validation; **not yet executed**.
-Target: signed candidate artifact from a reviewed `main` commit, produced by manually dispatching `Android CI` with `publish_release=false`. Current audit PR #25 must pass its latest CI and be merged before candidate build; record the exact workflow run and source commit SHA.
+Target: signed candidate artifact from `main`, produced by manually dispatching `Android CI` with `publish_release=false`. PR #25 is merged; wait for the main CI run after merge to pass, then run the signing verifier on `main` before building the candidate. Record the exact workflow run and source commit SHA.
 Mode: OBSERVE-only. Do not enable taps, movement, navigation, or map fusion.
 
 ## 0. Preconditions and safety

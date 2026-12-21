@@ -115,6 +115,16 @@ class CaptureService : Service() {
             ))
             return
         }
+        val resultCode = intent.getIntExtra(RESULT_CODE, 0)
+        val data = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(RESULT_DATA, Intent::class.java)
+        else @Suppress("DEPRECATION") (intent.getParcelableExtra(RESULT_DATA) as? Intent)
+        if (data == null) {
+            releaseCaptureStartReservation()
+            DiagnosticStore.event("capture_start_failed", mapOf("reason" to "missing_projection_consent"))
+            setInactiveHealth("START_FAILED")
+            stopSelf()
+            return
+        }
         try {
         // A new capture session must never inherit ORB descriptors or a transform anchor.
         MinimapPairwiseRegistrar.reset()
@@ -146,18 +156,6 @@ class CaptureService : Service() {
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         } else startForeground(NOTIFICATION_ID, notification)
-
-        val resultCode = intent.getIntExtra(RESULT_CODE, 0)
-        val data = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(RESULT_DATA, Intent::class.java)
-        else @Suppress("DEPRECATION") (intent.getParcelableExtra(RESULT_DATA) as? Intent)
-        if (data == null) {
-            releaseCaptureStartReservation()
-            DiagnosticStore.event("capture_start_failed", mapOf("reason" to "missing_projection_consent"))
-            setInactiveHealth("START_FAILED")
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return
-        }
 
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val activeProjection = manager.getMediaProjection(resultCode, data)

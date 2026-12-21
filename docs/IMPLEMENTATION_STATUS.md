@@ -67,7 +67,7 @@
 - Сравнение не компенсирует pan/zoom и не имеет порогов принятия. ORB rejection не подавляет геометрические метрики.
 - Состояние сбрасывается на границах capture lifecycle и при неподтверждённой/некорректной геометрии.
 - На feature branch диагностический объект подключён к `MinimapAnalyzer`; метрики сохраняются в per-frame JSON schema 7 и в `registration_audit.json`.
-- Android CI run #416 прошёл Unit Tests, Android Lint, workflow Python syntax и OBSERVE-only source guard на актуальном head `8eebc7718d6acca58bdb90dc3b41a2a1e5687457`. PR #27 остаётся открытым и не объединённым. Геометрическая карта и ORB quality gate не изменяются.
+- Android CI run #418 прошёл Unit Tests, Android Lint, workflow Python syntax и OBSERVE-only source guard на актуальном head `6783aad5380caf2b5bacc21bdd779773614c262e`. PR #27 остаётся открытым и не объединённым. Геометрическая карта и ORB quality gate не изменяются.
 
 ## Критические ограничения
 
@@ -90,7 +90,7 @@
 
 ## Проверки
 
-- Текущая feature-ветка PR #27: CI run #416 — SUCCESS (Unit Tests, Lint, Python workflow syntax, OBSERVE-only source guard). PR #27 открыт, не merged; независимого review пока нет.
+- Текущая feature-ветка PR #27: CI run #418 — SUCCESS (Unit Tests, Lint, Python workflow syntax, OBSERVE-only source guard). PR #27 открыт, не merged; независимого review пока нет.
 - PR #26 объединён; main CI run #404 прошёл Unit Tests, Lint, workflow Python syntax и OBSERVE-only guard.
 - PR #27 содержит текущую диагностическую доработку; она ещё не объединена, а её полный CI должен завершиться до рассмотрения merge.
 - PR #21, #23, #24 и #25 merged в `main`. PR #21 содержит capture lifecycle, worker gate, RGBA packing, atomic frame commit и fail-closed display-mode evidence.

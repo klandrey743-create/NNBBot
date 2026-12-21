@@ -208,7 +208,7 @@ class CaptureService : Service() {
                 DiagnosticExporter.export(this)
             } else null
             if (sessionDirectory != null) storeSessionState(SESSION_STATE_READY, sessionDirectory)
-            else storeSessionState(SESSION_STATE_FAILED)
+            else storeSessionState(SESSION_STATE_FAILED, DiagnosticStore.currentDirectory())
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }

@@ -3,20 +3,19 @@
 **Актуально на:** 21 декабря 2026  
 **Репозиторий:** https://github.com/klandrey743-create/NNBBot  
 **Основная ветка:** `main`  
-**Последний проверенный HEAD `main`:** `c3dfa6698bbbec08efd16dee90c145d728300338` (после PR #24)  
-**Последний merged PR:** [#24](https://github.com/klandrey743-create/NNBBot/pull/24)  
-**Активный PR аудита:** [#25](https://github.com/klandrey743-create/NNBBot/pull/25); актуальные head SHA и CI статус указаны в PR
+**Последний merged PR:** [#25](https://github.com/klandrey743-create/NNBBot/pull/25)  
+**Текущая ветка:** `main`; PR #25 включён в неё.  
+**CI:** PR run [#391](https://github.com/klandrey743-create/NNBBot/actions/runs/50754275739) прошёл; main CI после merge — отдельная обязательная проверка.
 
 Этот документ — единая актуальная точка входа для продолжения разработки. При расхождении с историческими записями ниже приоритет имеют разделы «Текущее состояние» и «Инварианты». История PR и старые экспериментальные наблюдения не являются описанием текущего состояния.
 
 ## 0. Актуальный статус аудита на 21 декабря 2026
 
-- `main` остаётся на commit `c3dfa6698bbbec08efd16dee90c145d728300338` после PR #24.
-- PR #25 содержит более широкий пакет: непубликующий verifier текущего signing bundle; PKCS12 как единый формат основного и проверочного workflow; удаление AccessibilityService и gesture dispatch; candidate-only map summary schema 2; signed candidate artifact без публикации по умолчанию; отдельная публикация только с `publish_release=true`; исправления release/device документации.
-- Предыдущий verifier-only head PR #25 прошёл CI run #347. Расширенный head выявил устаревшую semantic assertion; исправление внесено. Актуальный CI статус и SHA смотри в PR #25. Не считать пакет проверенным до успешного свежего CI.
-- Release job на PR пропускается. APK не собирался и не публиковался.
+- PR #25 merged в `main`. Его PR CI run #391 прошёл Unit Tests, Lint, синтаксическую проверку inline Python workflows и OBSERVE-only source guard.
+- PR #25 добавил непубликующий verifier signing bundle; PKCS12 как единый формат; удаление AccessibilityService/gesture dispatch; map summary schema 2; signed candidate artifact без публикации по умолчанию; отдельный publish job только с `publish_release=true`; исправления release/device документации.
+- Main CI после merge должен завершиться успешно отдельно. В PR build и publish jobs были пропущены, APK не собирался и не публиковался.
 - Исторический release `build-222-1` подписан постоянным ключом; signer SHA-256 зафиксирован в `PERMANENT_SIGNING_AND_IN_APP_UPDATES.md`. Не создавать новый ключ и не выполнять миграцию без доказанного mismatch.
-- Текущий GitHub secret ещё не сопоставлен с опубликованным APK: verifier необходимо вручную запустить на `main` после merge PR #25.
+- Текущий GitHub secret ещё не сопоставлен с опубликованным APK: вручную запустить verifier на `main` после успешного main CI.
 - Реального device validation после PR #21–#25 пока нет. Это остаётся отдельным обязательным этапом.
 - Map summary schema 2 — только геометрические кандидаты одного viewport: `candidate_cells`, `visible_cells`, `U/E/V`; `occupied_cells` удалён, `world_map_ready=false`, `world_map_merge_allowed=false`.
 - OBSERVE-only усилен удалением AccessibilityService; CI проверяет отсутствие gesture dispatch API в `app/src/main`.
@@ -239,4 +238,4 @@ Minimap crop / content viewport
 - Подробный актуальный статус: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 - Геометрический pipeline и исторические эксперименты остаются в профильных документах/записях, но их старые статусы не должны переопределять этот handoff.
 
-**Следующее действие:** дождаться зелёного CI расширенного PR #25, проверить итоговый diff и объединить только после прохождения проверок. Затем вручную проверить signing bundle на main, продолжить офлайн-валидацию и подготовить device validation. APK не публиковать без отдельного согласия пользователя.
+**Следующее действие:** дождаться зелёного main CI после merge PR #25. Затем вручную запустить signing verifier на `main`, вручную запустить `Android CI` с `publish_release=false`, скачать signed candidate artifact и провести Gates 1–3 и 5 на телефоне. Публичный Release публиковать только после успешной pre-publication проверки и отдельного согласия пользователя; после публикации провести Gate 4.

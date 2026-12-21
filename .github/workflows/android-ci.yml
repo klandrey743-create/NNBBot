@@ -136,19 +136,20 @@ jobs:
           missing = [key for key in required if not bundle.get(key)]
           if missing:
               raise SystemExit("Signing bundle is missing required fields: " + ", ".join(missing))
-          if bundle["storeType"].upper() != "PKCS12":
-              raise SystemExit("Unexpected keystore type; expected PKCS12.")
+          store_type = str(bundle["storeType"]).strip().upper()
+          if store_type not in {"JKS", "PKCS12"}:
+              raise SystemExit("Unsupported keystore type; expected JKS or PKCS12.")
           for field in ["storePassword", "keyPassword", "keyAlias", "storeType"]:
               if any(ord(char) < 32 for char in str(bundle[field])):
                   raise SystemExit("Signing bundle field contains a control character: " + field)
 
-          keystore_path = Path(os.environ["RUNNER_TEMP"]) / "nnbbot-release.p12"
+          keystore_path = Path(os.environ["RUNNER_TEMP"]) / "nnbbot-release.keystore"
           keystore_path.write_bytes(base64.b64decode(bundle["keystoreBase64"], validate=True))
           keystore_path.chmod(0o600)
 
           values = {
               "NNBBOT_SIGNING_STORE_FILE": str(keystore_path),
-              "NNBBOT_SIGNING_STORE_TYPE": "PKCS12",
+              "NNBBOT_SIGNING_STORE_TYPE": store_type,
               "NNBBOT_SIGNING_STORE_PASSWORD": bundle["storePassword"],
               "NNBBOT_SIGNING_KEY_PASSWORD": bundle["keyPassword"],
               "NNBBOT_SIGNING_KEY_ALIAS": bundle["keyAlias"],
@@ -309,7 +310,7 @@ jobs:
 
       - name: Remove signing key from runner
         if: always()
-        run: rm -f "$RUNNER_TEMP/nnbbot-release.p12" "$RUNNER_TEMP/android-signing-bundle.json"
+        run: rm -f "$RUNNER_TEMP/nnbbot-release.keystore" "$RUNNER_TEMP/android-signing-bundle.json"
 
       - name: Prepare release APK
         run: cp app/build/outputs/apk/release/app-release.apk NNBBot.apk

@@ -42,13 +42,14 @@ jobs:
           missing = [key for key in required if not bundle.get(key)]
           if missing:
               raise SystemExit("Signing bundle is missing required fields: " + ", ".join(missing))
-          if bundle["storeType"].upper() != "PKCS12":
-              raise SystemExit("Unexpected keystore type; expected PKCS12.")
+          store_type = str(bundle["storeType"]).strip().upper()
+          if store_type not in {"JKS", "PKCS12"}:
+              raise SystemExit("Unsupported keystore type; expected JKS or PKCS12.")
           for field in ["storePassword", "keyPassword", "keyAlias", "storeType"]:
               if any(ord(char) < 32 for char in str(bundle[field])):
                   raise SystemExit("Signing bundle field contains a control character: " + field)
 
-          key_path = Path(os.environ["RUNNER_TEMP"]) / "nnbbot-existing-release.p12"
+          key_path = Path(os.environ["RUNNER_TEMP"]) / "nnbbot-existing-release.keystore"
           key_path.write_bytes(base64.b64decode(bundle["keystoreBase64"], validate=True))
           key_path.chmod(0o600)
 
@@ -57,7 +58,7 @@ jobs:
               "NNBBOT_VERIFY_STORE_PASSWORD": bundle["storePassword"],
               "NNBBOT_VERIFY_KEY_PASSWORD": bundle["keyPassword"],
               "NNBBOT_VERIFY_KEY_ALIAS": bundle["keyAlias"],
-              "NNBBOT_VERIFY_STORE_TYPE": "PKCS12",
+              "NNBBOT_VERIFY_STORE_TYPE": store_type,
           }
           with open(os.environ["GITHUB_ENV"], "a") as env_file:
               for key, value in values.items():
@@ -119,7 +120,7 @@ jobs:
           key_output = command([
               "keytool", "-list", "-v",
               "-keystore", os.environ["NNBBOT_VERIFY_KEYSTORE"],
-              "-storetype", "PKCS12",
+              "-storetype", os.environ["NNBBOT_VERIFY_STORE_TYPE"],
               "-storepass:env", "NNBBOT_STORE_PASSWORD",
               "-alias", os.environ["NNBBOT_VERIFY_KEY_ALIAS"],
           ], env=key_env)
@@ -130,7 +131,7 @@ jobs:
           command([
               "keytool", "-certreq",
               "-keystore", os.environ["NNBBOT_VERIFY_KEYSTORE"],
-              "-storetype", "PKCS12",
+              "-storetype", os.environ["NNBBOT_VERIFY_STORE_TYPE"],
               "-storepass:env", "NNBBOT_STORE_PASSWORD",
               "-keypass:env", "NNBBOT_KEY_PASSWORD",
               "-alias", os.environ["NNBBOT_VERIFY_KEY_ALIAS"],
@@ -207,4 +208,4 @@ jobs:
 
       - name: Remove temporary key material
         if: always()
-        run: rm -f "$RUNNER_TEMP/nnbbot-existing-release.p12" "$RUNNER_TEMP/latest-published-NNBBot.apk" "$RUNNER_TEMP/latest-published-NNBBot-update.json" "$RUNNER_TEMP/nnbbot-signing-key-check.csr"
+        run: rm -f "$RUNNER_TEMP/nnbbot-existing-release.keystore" "$RUNNER_TEMP/latest-published-NNBBot.apk" "$RUNNER_TEMP/latest-published-NNBBot-update.json" "$RUNNER_TEMP/nnbbot-signing-key-check.csr"

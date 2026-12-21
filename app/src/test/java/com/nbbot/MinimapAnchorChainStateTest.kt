@@ -67,6 +67,10 @@ class MinimapAnchorChainStateTest {
         assertEquals("DISCONTINUOUS_OR_INVALID_EDGE", reanchored["reason"])
         assertEquals("frame-10", reanchored["anchor_frame"])
         assertEquals(0, reanchored["edge_count"])
+        @Suppress("UNCHECKED_CAST")
+        val unavailable = reanchored["direct_comparison"] as Map<String, Any?>
+        assertEquals("comparison_unavailable", unavailable["status"])
+        assertEquals("CHAIN_REANCHORED_AFTER_DISCONTINUITY", unavailable["reason"])
         val next = state.acceptEdge("frame-10", "frame-11", translation(2.0, 0.0), 259, 258)
         assertEquals("chain_continues", next["status"])
         assertEquals(1, next["edge_count"])

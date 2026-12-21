@@ -211,10 +211,10 @@ class CaptureService : Service() {
                 "error" to t.javaClass.simpleName, "message" to (t.message ?: "")
             ))
             setInactiveHealth("START_FAILED")
-            releaseResources()
-            // Do not re-export the previous successful session if startup failed
-            // before this attempt created its own diagnostic session.
-            val sessionDirectory = if (DiagnosticStore.currentDirectory() != null) {
+            val captureThreadDrained = releaseResources()
+            // Export only after the worker has actually stopped. A failed drain must
+            // leave the directory untouched rather than race a still-running callback.
+            val sessionDirectory = if (captureThreadDrained && DiagnosticStore.currentDirectory() != null) {
                 DiagnosticExporter.export(this)
             } else null
             if (sessionDirectory != null) storeSessionState(SESSION_STATE_READY, sessionDirectory)
@@ -314,8 +314,8 @@ class CaptureService : Service() {
                 "error" to t.javaClass.simpleName, "message" to (t.message ?: "")
             ))
         } finally {
-            bitmap?.recycle()
-            image.close()
+            try { bitmap?.recycle() } catch (_: Throwable) {}
+            try { image.close() } catch (_: Throwable) {}
             processing.set(false)
         }
     }

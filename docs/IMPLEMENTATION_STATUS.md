@@ -2,8 +2,8 @@
 
 **Дата актуализации:** 21 декабря 2026  
 **Основная ветка:** `main`  
-**Последний merged PR:** [#26 — offline minimap validation evidence](https://github.com/klandrey743-create/NNBBot/pull/26)  
-**Текущая основная ветка:** `main`. Незавершённая работа PR #27 находится в `feat/minimap-geometry-overlap-audit` и ещё не объединена.  
+**Последний merged PR:** [#27 — diagnostic minimap geometry overlap audit](https://github.com/klandrey743-create/NNBBot/pull/27)  
+**Текущая основная ветка:** `main`; PR #27 объединён коммитом `7fb63ce60a00d82bedc33dbd462a0532ca894539`.  
 **Проверки после merge:** main CI run [#398](https://github.com/klandrey743-create/NNBBot/actions/runs/50754839689) прошёл; после PR #26 main CI run [#404](https://github.com/klandrey743-create/NNBBot/actions/runs/50760549261) также прошёл Unit Tests, Lint, Python heredoc syntax и OBSERVE-only source guard. PR #26 merged.
 **Режим приложения:** OBSERVE-only
 
@@ -60,14 +60,14 @@
 - PR #20 исправил экспорт вложенных структур JSON и синхронизацию descriptor anchor при reanchor; сброс регистратора привязан к жизненному циклу capture.
 - Сопоставление остаётся диагностическим: оно не обновляет глобальную карту и не возвращает навигационные координаты.
 
-### Диагностика пересечения геометрии (PR #27, отдельная ветка)
+### Диагностика пересечения геометрии (PR #27, merged)
 
 - Добавлен `MinimapGeometryOverlapDiagnostic`: прямое сравнение последовательных подтверждённых 48×48 candidate masks.
 - Вычисляются IoU, smaller-mask containment, Dice, отношение площадей, counts пересечения/объединения/разности и расстояние центроидов.
 - Сравнение не компенсирует pan/zoom и не имеет порогов принятия. ORB rejection не подавляет геометрические метрики.
 - Состояние сбрасывается на границах capture lifecycle и при неподтверждённой/некорректной геометрии.
 - На feature branch диагностический объект подключён к `MinimapAnalyzer`; метрики сохраняются в per-frame JSON schema 7 и в `registration_audit.json`.
-- Android CI run #418 прошёл Unit Tests, Android Lint, workflow Python syntax и OBSERVE-only source guard на актуальном head `6783aad5380caf2b5bacc21bdd779773614c262e`. PR #27 остаётся открытым и не объединённым. Геометрическая карта и ORB quality gate не изменяются.
+- PR #27 объединён в `main` (merge commit `7fb63ce60a00d82bedc33dbd462a0532ca894539`); PR CI #420 прошёл Unit Tests, Android Lint, workflow Python syntax и OBSERVE-only source guard. Геометрическая карта и ORB quality gate не изменялись.
 
 ## Критические ограничения
 
@@ -90,15 +90,21 @@
 
 ## Проверки
 
-- Текущая feature-ветка PR #27: CI run #418 — SUCCESS (Unit Tests, Lint, Python workflow syntax, OBSERVE-only source guard). PR #27 открыт, не merged; независимого review пока нет.
+- PR #27 merged; PR CI #420 — SUCCESS (Unit Tests, Lint, Python workflow syntax, OBSERVE-only source guard).
 - PR #26 объединён; main CI run #404 прошёл Unit Tests, Lint, workflow Python syntax и OBSERVE-only guard.
-- PR #27 содержит текущую диагностическую доработку; она ещё не объединена, а её полный CI должен завершиться до рассмотрения merge.
+- PR #27 содержит диагностическую доработку; merge выполнен после успешного PR CI #420.
 - PR #21, #23, #24 и #25 merged в `main`. PR #21 содержит capture lifecycle, worker gate, RGBA packing, atomic frame commit и fail-closed display-mode evidence.
-- PR #25 добавил непубликующий verifier signing bundle, единый PKCS12 контракт, удаление AccessibilityService/gesture path, map summary schema 2, проверки inline Python и signed candidate artifact по умолчанию; публикация вынесена в отдельный job и требует `publish_release=true`.
+- PR #25 добавил непубликующий verifier signing bundle, удаление AccessibilityService/gesture path, map summary schema 2, проверки inline Python и signed candidate artifact по умолчанию; публикация вынесена в отдельный job и требует `publish_release=true`. Изначальная реализация до PR #25 передавала `storeType` из секрета напрямую в Gradle, без ограничения PKCS12.
 - PR CI run #391 и main CI run #398 прошли Unit Tests, Lint, синтаксическую проверку Python heredoc в workflows и OBSERVE-only source guard. В main run jobs сборки APK и публикации были штатно пропущены.
-- Проверка текущего секрета ещё не выполнена; verifier необходимо вручную запустить на `main`.
+- Запуск verifier #50770387559 завершился на предварительной проверке типа: секрет содержит `storeType`, отличный от PKCS12; до сравнения сертификата APK проверка не дошла. Это не доказывает повреждение или потерю ключа. Исправление в ветке `fix/signing-keystore-type-compat` сохраняет тип из существующего bundle и поддерживает JKS/PKCS12; повторная проверка сертификата ещё не выполнена.
 - Ни candidate APK, ни публичный Release в рамках PR #25 не собирались и не публиковались.
 - Recovery после принудительного завершения процесса и весь capture/update flow требуют отдельной проверки на Android-устройстве.
+
+## Подпись и обновление APK
+
+- Релиз `build-222-1` опубликован 20.12.2026; его APK SHA-256 и manifest digest сохранены в истории релиза. Исторический workflow до PR #25 принимал `storeType` из `ANDROID_SIGNING_BUNDLE` и передавал его Gradle без принудительной замены на PKCS12. Поэтому ограничение PKCS12, добавленное позднее, не является доказательством того, что существующий ключ должен быть PKCS12.
+- Исправление verifier и Android CI должно принимать только явно поддерживаемые `JKS` или `PKCS12`, использовать тип из существующего секрета и затем сравнивать SHA-256 сертификата с последним опубликованным APK. Никакая генерация/ротация ключа не выполняется.
+- До успешного совпадения сертификата нельзя собирать кандидат для установки поверх приложения. Секреты, пароль и содержимое keystore не выводить в логи и не запрашивать у пользователя.
 
 ## Следующие этапы
 

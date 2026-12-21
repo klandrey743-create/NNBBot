@@ -43,3 +43,12 @@ Unit tests cover baseline warm-up, stable chrome, dimension changes, feature cha
 This is intentionally a diagnostic signal, not a map identity classifier. Two different floors can share similar room geometry, and newly revealed rooms can change the mask. It is therefore not used to authorize registration or merging. The evidence is emitted alongside the existing registration diagnostics; the registration quality gate remains fail-closed. The classifier's thresholds are conservative initial values and must be calibrated against labelled real captures before any future integration.
 
 The 2026-12-18 screen recording demonstrates why frame/chrome alone is insufficient: the outer minimap frame remains stable while the inner map geometry changes substantially, including later map layouts. Neither classifier can yet prove same-floor identity or global coordinates.
+
+
+## ORB/RANSAC viewport-motion evidence
+
+The analyzer also emits `viewport_motion_evidence`, derived from the independent pairwise ORB + mutual-ratio-match + RANSAC affine estimate already produced by `MinimapPairwiseRegistrar`. It classifies a high-quality transform as stable, pan, zoom, rotation, or combined viewport change. It requires at least 25 inliers, 0.30 inlier ratio, and median reprojection error no greater than 3.5 px; otherwise it returns UNKNOWN. This evidence is diagnostic only and does not change the registration quality gate.
+
+Review of the 2026-12-18 screen recording confirms that the fixed minimap frame can contain a small, partially revealed room/corridor pattern in one moment and a much larger connected dungeon layout later. That is consistent with progressive map reveal and must not automatically be labelled zoom. The binary geometry-mask comparison is therefore only a content-pattern change signal. The ORB/RANSAC transform provides a separate scale/translation estimate from matching local visual features, but repeated dungeon textures and different floors can still produce false correspondences. No result from either classifier proves same-floor identity.
+
+Current behavior remains intentionally conservative: the registration gate still rejects with `DISPLAY_MODE_UNVERIFIED`; no transform is accumulated into world coordinates; `world_map_ready=false` and `world_map_merge_allowed=false`.

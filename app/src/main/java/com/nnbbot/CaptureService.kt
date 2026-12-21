@@ -151,12 +151,8 @@ class CaptureService : Service() {
             captureHeight = height
 
             val worker = HandlerThread("NNBBot-Capture")
-            synchronized(captureWorkerLock) {
-                activeCaptureWorker = worker
-                captureThread = worker
-                worker.start()
-                captureStartInProgress = false
-            }
+            captureThread = worker
+            captureWorkerGate.attachAndStart(worker)
             captureHandler = Handler(worker.looper)
             reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, IMAGE_READER_MAX_IMAGES)
             reader!!.setOnImageAvailableListener({ onImageAvailable(it) }, captureHandler)
@@ -599,21 +595,9 @@ class CaptureService : Service() {
         }
     }
 
-    private fun reserveCaptureStart(): Boolean = synchronized(captureWorkerLock) {
-        if (captureStartInProgress || activeCaptureWorker?.isAlive == true) {
-            false
-        } else {
-            activeCaptureWorker = null
-            captureStartInProgress = true
-            true
-        }
-    }
+    private fun reserveCaptureStart(): Boolean = captureWorkerGate.reserveStart()
 
-    private fun releaseCaptureStartReservation() {
-        synchronized(captureWorkerLock) {
-            captureStartInProgress = false
-        }
-    }
+    private fun releaseCaptureStartReservation() = captureWorkerGate.releaseStartReservation()
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -634,9 +618,7 @@ class CaptureService : Service() {
     }
 
     companion object {
-        private val captureWorkerLock = Any()
-        private var activeCaptureWorker: HandlerThread? = null
-        private var captureStartInProgress = false
+        private val captureWorkerGate = CaptureWorkerSessionGate()
 
         const val START = "com.nnbbot.capture.START"
         const val STOP = "com.nnbbot.capture.STOP"

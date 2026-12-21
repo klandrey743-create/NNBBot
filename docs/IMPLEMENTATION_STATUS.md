@@ -127,7 +127,7 @@
 - Проверить anchor-chain composition против независимых прямых оценок.
 
 ### C. Проверить на устройстве
-- После успешного main CI вручную запустить signing verifier на `main`.
+- После merge PR с узким push-trigger signing verifier автоматически запускается на `main` при изменении самого workflow; проверить его PASS до запуска candidate build.
 - Вручную запустить `Android CI` на `main` с `publish_release=false`; скачать `NNBBot-signed-release-candidate` и установить его поверх существующего приложения без предварительного удаления.
 - Получить свежую диагностическую сессию и проверить capture, recovery, export и OBSERVE-only поведение.
 - Проверить качество кадров, время обработки, ошибки, регистрацию и экспорт.

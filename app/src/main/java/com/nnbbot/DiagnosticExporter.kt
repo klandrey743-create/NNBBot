@@ -25,12 +25,22 @@ object DiagnosticExporter {
         )
     }
 
-    @Synchronized fun export(context: Context): File? {
+    @Synchronized fun export(context: Context, sessionOverride: File? = null): File? {
         return try {
             val root = File(context.filesDir, "diagnostics")
-            val session = DiagnosticStore.freezeForExport()
-                ?: root.listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.lastModified() }
-                ?: return null
+            val frozenSession = DiagnosticStore.freezeForExport()
+            val session = if (sessionOverride != null) {
+                val canonicalRoot = root.canonicalFile
+                val canonicalSession = sessionOverride.canonicalFile
+                if (!canonicalSession.isDirectory ||
+                    canonicalSession.parentFile != canonicalRoot ||
+                    !canonicalSession.name.matches(Regex("session-[A-Za-z0-9._-]+"))
+                ) return null
+                canonicalSession
+            } else {
+                frozenSession ?: root.listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.lastModified() }
+                    ?: return null
+            }
             createAnalysisOverview(session)
             createAdditionalOverviews(session)
             val registrationAudit = createRegistrationAudit(session)

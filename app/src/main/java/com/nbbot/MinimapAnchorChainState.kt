@@ -60,7 +60,11 @@ internal class MinimapAnchorChainState {
             return reanchor(targetFrame, viewportWidth, viewportHeight, "NON_FINITE_PAIRWISE_TRANSFORM")
         }
 
-        anchorToLast = MinimapTransformChainAudit.compose(anchorToLast, transformSourceToTarget)
+        val composed = MinimapTransformChainAudit.compose(anchorToLast, transformSourceToTarget)
+        if (!composed.isFinite()) {
+            return reanchor(targetFrame, viewportWidth, viewportHeight, "NON_FINITE_COMPOSED_TRANSFORM")
+        }
+        anchorToLast = composed
         lastFrame = targetFrame
         edgeCount++
 

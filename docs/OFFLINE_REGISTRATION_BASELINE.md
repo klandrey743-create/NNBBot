@@ -89,9 +89,9 @@ Before enabling any accepted production registration, assemble a labeled set wit
 For each pair, retain the source frames, crop coordinates, expected relation, independently labeled mode identity, and adjudicated inlier correspondences. Report false-accept and false-reject rates as well as transform residuals. A good RANSAC score alone is not an acceptance criterion.
 
 
-## Additional false-accept probe — same recording, 2026-12-21
+## Additional dynamic-marker / lighting invariance probe — same recording, 2026-12-21
 
-This follow-up uses the same uploaded recording but asks a different question: can a visually different minimap layout still produce a strong ORB/RANSAC transform?
+This follow-up asks whether ORB/RANSAC remains stable when the minimap's player marker and brightness change while its room outline remains substantially the same.
 
 ### Sampling and presence observations
 
@@ -100,11 +100,11 @@ This follow-up uses the same uploaded recording but asks a different question: c
 - Manually inspected examples: combat frames at 34 s and 42 s were UNKNOWN; a large left-side decorative overlay at 75 s was UNKNOWN; a combat frame at 87 s was ABSENT. These are useful spot checks, not an independently labeled benchmark or a measured false-positive rate.
 - A second sequence used the app's 1.8-second capture interval and retained only consecutive samples that the reproduced presence classifier called PRESENT. It yielded 23 adjacent pairs.
 
-### Important observation: a visually different layout passes the numeric gate
+### Pair 81.0 s → 82.8 s: same visible room structure, changing marker and lighting
 
-The pair at 81.0 s → 82.8 s is visually different: the first crop shows a multi-room/corridor layout, while the second shows a distinct large room layout. The video alone does not provide an authoritative level identifier, so this is recorded as a **visually distinct layout / likely transition**, not a ground-truth level label.
+The two minimap crops show substantially the same room outline and exits. The bright player marker moves within the room, and the brightness/shading changes. This is a **positive structural-correspondence example**, not a confirmed false-accept case and not evidence of a level transition.
 
-The ORB/RANSAC reproduction nevertheless produced:
+The ORB/RANSAC reproduction produced:
 
 | Metric | 81.0 s → 82.8 s |
 |---|---:|
@@ -118,16 +118,20 @@ The ORB/RANSAC reproduction nevertheless produced:
 | Rotation | 0.0282° |
 | Translation | -0.0965 / -0.0226 px |
 | Inlier grid coverage | 9 cells, 3 columns, 4 rows |
+| Gold-outline mask IoU | 0.973 |
+| Mean absolute pixel difference | 12.48/255 |
 | Numeric quality-gate result, ignoring display-mode evidence | PASS |
 
-For comparison, the visually stable pair 80.0 s → 81.0 s had 293 inliers, 0.0121 px median error, and mean absolute pixel difference 1.39/255. The visually different 81.0 s → 82.8 s pair had mean absolute pixel difference 12.48/255, yet still passed every numeric registration threshold. The inlier visualization shows that a repeated room-like pattern can provide a coherent local fit even when the broader minimap layout changes.
+For comparison, the visually stable pair 80.0 s → 81.0 s had 293 inliers, 0.0121 px median error, and mean absolute pixel difference 1.39/255. The 81.0 s → 82.8 s pair has a higher raw pixel difference because marker position and shading change, while the gold-outline mask remains highly consistent. This warns against using a simple whole-image pixel-difference threshold as a content-consistency gate: it could reject valid same-geometry observations.
 
-Across the 23 adjacent PRESENT pairs, 18 passed the numeric thresholds when the mandatory independent display-mode evidence check was deliberately omitted. This is not a production acceptance result: the Python reproduction uses OpenCV 4.13.0, while the Android app declares OpenCV 4.14.0, and no Kotlin/Android runtime was executed.
+Across the 23 adjacent PRESENT pairs, 18 passed the numeric thresholds when the mandatory independent display-mode evidence check was deliberately omitted. The remaining pairs were not adjudicated as true or false matches. These counts are not false-accept or false-reject rates.
+
+This is not a production acceptance result: the Python reproduction uses OpenCV 4.13.0, while the Android app declares OpenCV 4.14.0, and no Kotlin/Android runtime was executed.
 
 ### Engineering consequence
 
-The current production code correctly remains fail-closed: `MinimapPairwiseRegistrar` sets `displayModeEvidenceAvailable=false`, so the quality gate rejects these pairs as `DISPLAY_MODE_UNVERIFIED`. Do **not** enable that flag merely by adding a screen-mode classifier. This recording demonstrates that mode identity alone may not establish that two minimap crops refer to the same map region.
+The current production code remains fail-closed: `MinimapPairwiseRegistrar` sets `displayModeEvidenceAvailable=false`, so the quality gate rejects pairs as `DISPLAY_MODE_UNVERIFIED`. This experiment does not justify enabling that flag, nor does it establish a confirmed ORB false-accept in the recording.
 
-Before any future production registration can be accepted, the design needs an additional independent content-consistency signal and a regression case for 81.0 s → 82.8 s. Candidate approaches include geometry-aware feature masks and aligned crop consistency checks, but their thresholds and failure behavior must be designed and tested against stable, pan/zoom, overlay, and different-layout examples. Do not choose thresholds from this one recording.
+A future content-consistency gate must distinguish stable room geometry from dynamic player markers, brightness changes, overlays, and genuinely different layouts. In particular, do not use raw whole-crop pixel difference alone. Before designing thresholds, collect and independently label pairs that include same-room marker movement, lighting changes, pan/zoom, overlays, and different-level/layout transitions.
 
-The current fail-closed behavior is unchanged. No source code, registration thresholds, map-fusion rules, or device claims were changed by this experiment.
+The current fail-closed behavior is unchanged. No source code, registration thresholds, map-fusion rules, APK, or device claims were changed by this experiment.

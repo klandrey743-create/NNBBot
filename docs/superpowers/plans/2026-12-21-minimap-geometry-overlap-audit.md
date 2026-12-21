@@ -1,6 +1,6 @@
 # Minimap geometry overlap audit Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Add a per-frame diagnostic of overlap between consecutive confirmed minimap candidate-geometry masks without changing registration or map-fusion decisions.
 
@@ -82,3 +82,13 @@
 ## Execution rulings
 - Ruling: keep the audit diagnostic-only with no numeric classification thresholds — the available 18.12 recording is useful for spot checks but is not an independently labelled dataset.
 - Ruling: compare raw normalized-grid masks without transform compensation — this makes the output interpretable and avoids quietly turning an uncalibrated overlap score into an alignment algorithm.
+
+
+## Completion record
+
+- TDD RED: Android CI run #405 failed at test compilation with unresolved `MinimapGeometryOverlapDiagnostic`, as intended before production implementation.
+- TDD GREEN and final verification: Android CI run #413 passed Unit Tests, Android Lint, embedded workflow Python syntax validation, and OBSERVE-only source guard on head `5bddb5178c2694dcea7ec9fbdd7ceff0d7ca7ec0`.
+- The three recording-derived mask pairs are pinned by pure Kotlin tests; invalid/empty masks, missing frame name, lifecycle reset and dimension changes are covered.
+- The audit is integrated independently of ORB, reset on capture lifecycle breaks, persisted in per-frame details JSON schema 7, and retained in `registration_audit.json`.
+- No ORB thresholds, world-map flags, ExplorationMap behavior, gameplay input, APK, or release publication changed.
+- Final review: self-review (no subagent reviewer tool available). The feature remains unmerged in PR #27 for final human review.

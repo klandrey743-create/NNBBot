@@ -168,7 +168,7 @@ object DiagnosticExporter {
         val frameArray = JSONArray()
         frameRecords.forEach { record ->
             val json = JSONObject()
-            record.forEach { (key, value) -> json.put(key, if (value is List<*>) JSONArray(value) else value) }
+            record.forEach { (key, value) -> json.put(key, toJsonValue(value)) }
             frameArray.put(json)
         }
         val output = JSONObject()
@@ -326,6 +326,17 @@ object DiagnosticExporter {
             overview.compress(Bitmap.CompressFormat.JPEG, 82, it)
         }
         overview.recycle()
+    }
+
+    /**
+     * Keep the in-memory JSON tree typed exactly like its serialized representation.
+     * JSONObject.put stores raw Map/Collection values, so wrap them before insertion.
+     */
+    private fun toJsonValue(value: Any?): Any? = when (value) {
+        is JSONObject, is JSONArray -> value
+        is Map<*, *> -> JSONObject(value)
+        is Collection<*> -> JSONArray(value)
+        else -> value
     }
 
     private fun jsonObjectToMap(value: JSONObject): Map<String, Any?> {

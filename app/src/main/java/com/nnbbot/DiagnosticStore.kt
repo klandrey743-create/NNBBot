@@ -80,13 +80,17 @@ object DiagnosticStore {
             temporary.delete()
             return null
         }
-        trimFrames(frames)
-        event("frame_saved", mapOf(
-            "file" to file.relativeTo(dir).path,
-            "width" to bitmap.width,
-            "height" to bitmap.height,
-            "bytes" to file.length()
-        ))
+        // Housekeeping or event-log failures must not turn a successfully committed
+        // frame into an uncounted partial failure.
+        try { trimFrames(frames) } catch (_: Exception) {}
+        try {
+            event("frame_saved", mapOf(
+                "file" to file.relativeTo(dir).path,
+                "width" to bitmap.width,
+                "height" to bitmap.height,
+                "bytes" to file.length()
+            ))
+        } catch (_: Exception) {}
         return file
     }
 

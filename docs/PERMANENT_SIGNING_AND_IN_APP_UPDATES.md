@@ -42,7 +42,7 @@ Version values are generated from the Actions run:
 - `versionName = 0.2.<run_number>.<run_attempt>`
 - tag: `build-<run_number>-<run_attempt>`
 
-The workflow requires the new versionCode to exceed the latest published manifest version, and checks that the latest APK and manifest agree.
+The workflow requires the new versionCode/versionName to match the current Actions run and exceed the latest published version. It validates the latest manifest schema, tag, asset name, package, versionCode, versionName and SHA-256, then verifies the published APK metadata, file digest and signer against that manifest.
 
 ## How an in-app update works
 

@@ -62,25 +62,18 @@ object AppUpdater {
         val manifestUrl = assetUrls[MANIFEST_ASSET]
             ?: throw IOException("В релизе отсутствует файл $MANIFEST_ASSET.")
         val manifest = JSONObject(requestText(manifestUrl, MAX_MANIFEST_BYTES))
-        if (manifest.optInt("schemaVersion") != 1) {
-            throw IOException("Неподдерживаемый формат манифеста обновления.")
-        }
-        if (manifest.optString("packageName") != context.packageName) {
-            throw SecurityException("Обновление предназначено для другого приложения.")
-        }
-
-        val newVersionCode = manifest.optLong("versionCode", -1L)
-        val newVersionName = manifest.optString("versionName", "неизвестно")
-        val assetName = manifest.optString("apkAsset")
-        val expectedSha256 = manifest.optString("sha256").lowercase()
         val tagName = release.optString("tag_name")
-        val manifestTag = manifest.optString("tagName")
-        if (newVersionCode <= 0L || assetName != APK_ASSET || !isSha256Hex(expectedSha256)) {
-            throw IOException("Манифест обновления содержит некорректные данные.")
+        val updateManifest = try {
+            UpdateManifestParser.parse(manifest, tagName, context.packageName)
+        } catch (error: SecurityException) {
+            throw error
+        } catch (error: IllegalArgumentException) {
+            throw IOException(error.message ?: "Манифест обновления содержит некорректные данные.", error)
         }
-        if (manifestTag.isNotBlank() && manifestTag != tagName) {
-            throw SecurityException("Манифест не соответствует опубликованному релизу.")
-        }
+        val newVersionCode = updateManifest.versionCode
+        val newVersionName = updateManifest.versionName
+        val assetName = updateManifest.apkAsset
+        val expectedSha256 = updateManifest.sha256
 
         val installedVersion = installedVersionCode(context.packageManager, context.packageName)
         if (newVersionCode <= installedVersion) return null

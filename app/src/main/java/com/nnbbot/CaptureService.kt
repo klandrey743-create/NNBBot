@@ -217,8 +217,8 @@ class CaptureService : Service() {
     private fun pauseCapture() {
         if (projection == null || finalizing || paused) return
         paused = true
-        // Frames skipped while paused cannot be treated as a continuous registration edge.
-        MinimapPairwiseRegistrar.reset()
+        // Queue the reset behind any in-flight frame on the capture thread.
+        resetMinimapRegistrationOnCaptureThread()
         healthMonitor.pause(SystemClock.elapsedRealtime())
         getSharedPreferences("runtime", MODE_PRIVATE).edit()
             .putBoolean("capture_paused", true).putString("capture_health", "PAUSED").apply()
@@ -228,7 +228,8 @@ class CaptureService : Service() {
     private fun resumeCapture() {
         if (projection == null || finalizing || !paused) return
         val now = SystemClock.elapsedRealtime()
-        paused = false
+        // Keep capture paused until the reset runs after any already-queued callbacks.
+        resetMinimapRegistrationOnCaptureThread { paused = false }
         lastFrameAt = 0L
         healthMonitor.resume(now)
         getSharedPreferences("runtime", MODE_PRIVATE).edit()
@@ -258,6 +259,7 @@ class CaptureService : Service() {
                 pausedImagesSkipped.incrementAndGet()
                 return
             }
+            if (finalizing || releasing) return
             val now = SystemClock.elapsedRealtime()
             if (now - lastFrameAt < FRAME_INTERVAL_MS) {
                 intervalDrops.incrementAndGet()
@@ -514,10 +516,20 @@ class CaptureService : Service() {
             .putString("capture_health", value).apply()
     }
 
+    private fun resetMinimapRegistrationOnCaptureThread(afterReset: (() -> Unit)? = null) {
+        val reset = {
+            MinimapPairwiseRegistrar.reset()
+            afterReset?.invoke()
+        }
+        val handler = captureHandler
+        if (handler == null || !handler.post(reset)) reset()
+    }
+
     private fun releaseResources() {
         if (releasing) return
-        MinimapPairwiseRegistrar.reset()
         releasing = true
+        // Drain the registrar reset after any callback already executing on this handler.
+        resetMinimapRegistrationOnCaptureThread()
         try {
             watchdogHandler.removeCallbacks(watchdog)
             try { display?.release() } catch (_: Throwable) {}

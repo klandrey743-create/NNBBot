@@ -23,6 +23,7 @@ The `quality` job runs, in order:
 
 - `gradle --no-daemon testDebugUnitTest`
 - `gradle --no-daemon lintDebug`
+- an OBSERVE-only source-boundary check that fails if `dispatchGesture`, `dispatchTap`, `canPerformGestures` or `NnbAccessibilityService` reappears under `app/src/main`
 
 The signed release job has `needs: quality` and cannot run unless the complete quality job succeeds.
 
@@ -88,4 +89,4 @@ Do not generate a new key, uninstall the installed app, or perform a migration u
 
 CI proves only the checks that ran in GitHub Actions. It does not prove real-device behavior for MediaProjection, foreground services, overlays, OEM restrictions, APK installer handoff, update continuity, capture lifecycle, or recovery. These require physical-device validation.
 
-The app's first-stage operating mode is OBSERVE-only. No gameplay taps, gestures, movement commands, path planning, or global map fusion are permitted in this stage. The release gate must not weaken these constraints.
+The app's first-stage operating mode is OBSERVE-only. No AccessibilityService, gameplay taps, gestures, movement commands, path planning, or global map fusion are permitted in this stage. The CI source-boundary check and unit tests enforce part of this contract; the full device behavior still requires physical-device validation. See `OBSERVE_ONLY_AND_MAP_SEMANTICS.md`.

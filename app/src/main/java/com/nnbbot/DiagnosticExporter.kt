@@ -133,6 +133,7 @@ object DiagnosticExporter {
                         "status", "reason", "accepted_for_diagnostics", "source_frame", "target_frame",
                         "transform_2x3", "pairwise_correspondences_sample", "pairwise_correspondences_sample_columns",
                         "inlier_count", "inlier_ratio", "median_reprojection_error_px", "scale",
+                        "display_mode_evidence_available", "same_display_mode_basis",
                         "rotation_degrees", "translation_x_px", "translation_y_px",
                         "inlier_grid_cell_count", "inlier_grid_column_count", "inlier_grid_row_count",
                         "anchor_chain_audit"

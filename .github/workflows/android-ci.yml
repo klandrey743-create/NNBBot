@@ -49,7 +49,7 @@ jobs:
 
       - name: Enforce OBSERVE-only source boundary
         run: |
-          if grep -R -n -E 'dispatchGesture|dispatchTap|canPerformGestures|NnbAccessibilityService' app/src/main; then
+          if grep -R -n -E 'AccessibilityService|GestureDescription|android\\.accessibilityservice|dispatchGesture|dispatchTap|canPerformGestures' app/src/main; then
             echo "::error::Gesture-capable AccessibilityService code is not allowed in the OBSERVE-only build."
             exit 1
           fi

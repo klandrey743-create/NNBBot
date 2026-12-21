@@ -11,21 +11,22 @@
 - PR #24 records the historical signing evidence and corrects the earlier false suggestion that the last release used a temporary runner key.
 - Last published release: `build-222-1`, Actions run [50605118495](https://github.com/klandrey743-create/NNBBot/actions/runs/50605118495).
 - The run logs show `ANDROID_SIGNING_BUNDLE` was present and decoded. Published APK signer SHA-256: `ee8cd83b4a4bdb0e40b6731d65c7dc5b76eebfde7779ebe7c125b0bb78da1573`.
-- The initial verifier-only PR #25 head passed CI in run [50751002333](https://github.com/klandrey743-create/NNBBot/actions/runs/50751002333). The PR has since been expanded with signing-contract checks, removal of the gesture-capable AccessibilityService, candidate-only map semantics and documentation corrections; that expanded head requires its own fresh CI run. The verifier has not yet been run on `main`, so the current secret's signer is not yet confirmed.
+- The initial verifier-only PR #25 head passed CI in run [50751002333](https://github.com/klandrey743-create/NNBBot/actions/runs/50751002333). The PR was subsequently expanded with signing-contract checks, removal of AccessibilityService APIs, candidate-only map semantics, a non-publishing signed-candidate build path and documentation corrections. Consult PR #25 for the latest head and CI status. The verifier has not yet been run on `main`, so the current secret's signer is not yet confirmed.
 - No new APK has been published as part of this work.
 - No physical-device integration report is available. Device validation remains blocked/pending.
 - Release package ID is `com.nbbot.debug`; Debug package ID is `com.nbbot.debug.dev`.
-- Current source uses MediaProjection for user-consented screen capture. The gesture-capable AccessibilityService, its manifest declaration and configuration have been removed. CI now rejects reintroduction of gesture-dispatch APIs or that service identifier under `app/src/main`.
+- Current source uses MediaProjection for user-consented screen capture. The gesture-capable AccessibilityService, its manifest declaration and configuration have been removed. CI now rejects reintroduction of AccessibilityService APIs, gesture descriptors or gesture-dispatch calls under `app/src/main`.
 - Pairwise registration remains fail-closed. Map summary schema version 2 uses only `candidate_cells` and `visible_cells`; the ambiguous `occupied_cells` alias is removed. `world_map_ready=false` and `world_map_merge_allowed=false`. No global map fusion, path planning or gameplay input is enabled. See `OBSERVE_ONLY_AND_MAP_SEMANTICS.md`.
 
 ## Release process: avoid circular gates
 
 There are two separate decisions:
 
-1. **Pre-publication readiness:** complete Gates 1–3 and Gate 5 on the target phone, and obtain explicit user approval before manually dispatching a Release workflow.
-2. **Post-publication update validation:** complete Gate 4 against the newly published release. Only then claim that the in-app update path has been end-to-end validated.
+1. **Pre-publication candidate validation:** run the signing verifier on `main`, then manually dispatch `Android CI` on `main` with `publish_release=false` (the default). This creates a signed candidate artifact without publishing a GitHub Release. Install that candidate over the existing app and complete Gates 1–3 and 5 on the target phone.
+2. **Publication:** after those gates pass, obtain explicit user approval and manually dispatch again with `publish_release=true`. The workflow builds and publishes a new, higher-version signed Release APK.
+3. **Post-publication update validation:** complete Gate 4 by updating the installed candidate from inside NNBBot to the newly published Release. Only then claim that the in-app update path has been end-to-end validated.
 
-Gate 4 cannot be a prerequisite for the first publication because its test requires a published release. A successful publication alone does not mean Gate 4 passed.
+Gate 4 cannot be a prerequisite for the first publication because its test requires a published release. A successful publication alone does not mean Gate 4 passed. The signed candidate artifact is not discoverable by the in-app updater.
 
 ## Gate 1 — signing, package and version preflight
 
@@ -42,7 +43,8 @@ Gate 4 cannot be a prerequisite for the first publication because its test requi
 
 On the actual target phone, record Android version, device model, package name, installed versionCode and installed signer SHA-256 before testing.
 
-- [ ] Install the candidate using the intended initial-install path (or separately approved migration path).
+- [ ] Download and extract the `NNBBot-signed-release-candidate` Actions artifact produced by a manual `publish_release=false` run on `main`.
+- [ ] Install the candidate APK over the existing app using Android's installer; do not uninstall first. If Android rejects it, stop and investigate package/signature/version rather than wiping the app.
 - [ ] Launch app; verify no crash and expected version is displayed.
 - [ ] Grant only required permissions using Android system prompts: overlay permission if needed for the floating controller, notification permission where applicable, and MediaProjection consent at capture start.
 - [ ] Confirm no AccessibilityService enablement is requested or required.
@@ -65,13 +67,13 @@ On the actual target phone, record Android version, device model, package name, 
 
 ## Gate 4 — updater end-to-end (post-publication)
 
-- [ ] Confirm installed release package is `com.nbbot.debug` and signer matches the published release.
-- [ ] From the installed app, check for updates; verify release metadata and manifest are accepted.
+- [ ] Confirm the installed signed candidate package is `com.nbbot.debug` and its signer matches the published release signer.
+- [ ] After the user-approved Release is published, from the installed candidate app check for updates; verify the new Release metadata and manifest are accepted.
 - [ ] Verify APK download completes and SHA-256 matches the published manifest.
 - [ ] Verify updater rejects wrong package, wrong signer, bad digest, invalid tag and non-increasing version.
 - [ ] Launch Android package installer from FileProvider URI and complete installation.
-- [ ] Verify update installs over the existing app without uninstall when signer continuity is expected.
-- [ ] Relaunch app; verify settings/diagnostics survive update and displayed versionCode increases.
+- [ ] Verify the published Release installs over the candidate without uninstall when signer continuity is expected.
+- [ ] Relaunch app; verify settings/diagnostics survive the candidate-to-Release update and displayed versionCode increases.
 - [ ] Repeat update check; it should report no newer version.
 
 ## Gate 5 — observe-only safety and perception evidence (pre-publication)

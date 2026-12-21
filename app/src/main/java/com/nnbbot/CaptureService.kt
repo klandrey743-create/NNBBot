@@ -577,11 +577,11 @@ class CaptureService : Service() {
     private fun releaseResources(): Boolean {
         if (releasing) return false
         releasing = true
-        // Queue reset behind the active callback, then drain the handler before export.
-        resetMinimapRegistrationOnCaptureThread()
         var drained = true
         try {
-            watchdogHandler.removeCallbacks(watchdog)
+            // Queue reset behind the active callback, then drain the handler before export.
+            try { resetMinimapRegistrationOnCaptureThread() } catch (_: Throwable) { drained = false }
+            try { watchdogHandler.removeCallbacks(watchdog) } catch (_: Throwable) {}
             try { display?.release() } catch (_: Throwable) {}
             display = null
             val oldReader = reader
@@ -595,13 +595,15 @@ class CaptureService : Service() {
             }
             try { oldProjection?.stop() } catch (_: Throwable) {}
             val oldCaptureThread = captureThread
-            oldCaptureThread?.quitSafely()
+            try { oldCaptureThread?.quitSafely() } catch (_: Throwable) { drained = false }
             if (oldCaptureThread != null && Thread.currentThread() !== oldCaptureThread) {
                 try {
                     // Keep the main-thread stop path below Android's input-dispatch timeout.
                     oldCaptureThread.join(2_000L)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
+                    drained = false
+                } catch (_: Throwable) {
                     drained = false
                 }
                 if (oldCaptureThread.isAlive) drained = false
@@ -611,7 +613,7 @@ class CaptureService : Service() {
             if (drained) {
                 captureThread = null
                 captureHandler = null
-                MinimapPairwiseRegistrar.reset()
+                try { MinimapPairwiseRegistrar.reset() } catch (_: Throwable) { drained = false }
             }
             if (processing.get()) drained = false
             return drained

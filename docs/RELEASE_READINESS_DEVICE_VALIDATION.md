@@ -6,16 +6,16 @@
 
 ## Current verified state (2026-12-21)
 
-- PR #21, #23 and #24 are merged into `main`.
+- PR #21, #23, #24 and #25 are merged into `main`.
 - PR #23 hardens updater manifest and APK metadata validation and makes release publication manual-only.
 - PR #24 records the historical signing evidence and corrects the earlier false suggestion that the last release used a temporary runner key.
 - Last published release: `build-222-1`, Actions run [50605118495](https://github.com/klandrey743-create/NNBBot/actions/runs/50605118495).
 - The run logs show `ANDROID_SIGNING_BUNDLE` was present and decoded. Published APK signer SHA-256: `ee8cd83b4a4bdb0e40b6731d65c7dc5b76eebfde7779ebe7c125b0bb78da1573`.
-- The initial verifier-only PR #25 head passed CI in run [50751002333](https://github.com/klandrey743-create/NNBBot/actions/runs/50751002333). The PR was subsequently expanded with signing-contract checks, removal of AccessibilityService APIs, candidate-only map semantics, a non-publishing signed-candidate build path and documentation corrections. Consult PR #25 for the latest head and CI status. The verifier has not yet been run on `main`, so the current secret's signer is not yet confirmed.
+- Final PR #25 head passed CI in run [#391](https://github.com/klandrey743-create/NNBBot/actions/runs/50754275739): Unit Tests, Android Lint, embedded workflow Python syntax checks and OBSERVE-only source guard. Main CI after the squash merge is a separate required check. The verifier has not yet been run on `main`, so the current secret's signer is not yet confirmed.
 - No new APK has been published as part of this work.
 - No physical-device integration report is available. Device validation remains blocked/pending.
 - Release package ID is `com.nbbot.debug`; Debug package ID is `com.nbbot.debug.dev`.
-- Current source uses MediaProjection for user-consented screen capture. The gesture-capable AccessibilityService, its manifest declaration and configuration have been removed. CI now rejects reintroduction of AccessibilityService APIs, gesture descriptors or gesture-dispatch calls under `app/src/main`.
+- Current source uses MediaProjection for user-consented screen capture. The gesture-capable AccessibilityService, its manifest declaration and configuration have been removed. CI rejects reintroduction of AccessibilityService APIs, gesture descriptors or gesture-dispatch calls under `app/src/main`, and syntax-compiles all embedded Python workflow scripts.
 - Pairwise registration remains fail-closed. Map summary schema version 2 uses only `candidate_cells` and `visible_cells`; the ambiguous `occupied_cells` alias is removed. `world_map_ready=false` and `world_map_merge_allowed=false`. No global map fusion, path planning or gameplay input is enabled. See `OBSERVE_ONLY_AND_MAP_SEMANTICS.md`.
 
 ## Release process: avoid circular gates

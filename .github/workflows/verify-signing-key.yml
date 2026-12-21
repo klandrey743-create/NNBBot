@@ -160,6 +160,8 @@ jobs:
               raise SystemExit("Latest published release must contain both NNBBot.apk and NNBBot-update.json.")
 
           download(assets["NNBBot-update.json"], temp_manifest)
+          if temp_manifest.stat().st_size > 64 * 1024:
+              raise SystemExit("Latest update manifest exceeds the supported 64 KiB size.")
           manifest = json.loads(temp_manifest.read_text())
           if type(manifest.get("schemaVersion")) is not int or manifest["schemaVersion"] != 1:
               raise SystemExit("Latest update manifest schemaVersion is not supported.")

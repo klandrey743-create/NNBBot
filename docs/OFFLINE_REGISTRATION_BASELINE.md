@@ -125,17 +125,21 @@ The ORB/RANSAC reproduction produced:
 For comparison, the visually stable pair 80.0 s → 81.0 s had 293 inliers, 0.0121 px median error, and mean absolute pixel difference 1.39/255. The 81.0 s → 82.8 s pair has a higher raw pixel difference because marker position and shading change, while the gold-outline mask remains highly consistent. This warns against using a simple whole-image pixel-difference threshold as a content-consistency gate: it could reject valid same-geometry observations.
 
 
-### Different layout pair 82.8 s → 84.6 s: rejected before transform estimation
+### Different-layout and low-texture pairs
 
-The next consecutive PRESENT sample shows a clearly different minimap layout. The gold-outline mask IoU drops to 0.249 (versus 0.973 for 81.0 s → 82.8 s). ORB finds 17 ratio-test matches but only 1 mutual-best match, so no affine transform is estimated and the pair is below the 25-inlier minimum. The following pair, 84.6 s → 86.4 s, also remains weak: 11 ratio-test matches, 2 mutual-best matches, no transform, and gold-outline IoU 0.238.
+The consecutive PRESENT pair 82.8 s → 84.6 s shows a clearly different minimap layout. ORB finds 17 ratio-test matches but only 1 mutual-best match, so no affine transform is estimated. The filled candidate-geometry masks have IoU 0.309 and directional containment 0.492.
 
-| Pair | Ratio matches | Mutual matches | RANSAC inliers | Gold-outline IoU | Outcome |
-|---|---:|---:|---:|---:|---|
-| 81.0 → 82.8 s (same visible room geometry) | 133 | 103 | 103 | 0.973 | Strong structural correspondence |
-| 82.8 → 84.6 s (visually different layout) | 17 | 1 | unavailable | 0.249 | Rejected: too few mutual matches |
-| 84.6 → 86.4 s (same changed layout sequence) | 11 | 2 | unavailable | 0.238 | Rejected: too few mutual matches |
+The next pair, 84.6 s → 86.4 s, appears to retain the same room/corridor structure while a substantial part of the map becomes visible. ORB finds only 2 mutual-best matches and cannot estimate a transform, even though the filled candidate-geometry masks have IoU 0.608 and directional containment 0.856. This is a **possible false-reject / low-texture-or-occlusion case**, based on visual inspection rather than authoritative game-state labels.
 
-This is a useful positive/negative pair from one recording: the current ORB mutual-match stage tolerated marker/lighting changes in the same room and rejected the immediately following visibly different layout. It does **not** prove a zero false-accept rate; the pair labels are visual judgments, not an authoritative game-level ground truth.
+| Pair | Ratio matches | Mutual matches | RANSAC inliers | Candidate-mask IoU | Smaller-mask containment | Observation |
+|---|---:|---:|---:|---:|---:|---|
+| 81.0 → 82.8 s | 133 | 103 | 103 | 0.970 | 1.000 | Same room outline; marker/lighting changes |
+| 82.8 → 84.6 s | 17 | 1 | unavailable | 0.309 | 0.492 | Visually different layout; ORB rejects |
+| 84.6 → 86.4 s | 11 | 2 | unavailable | 0.608 | 0.856 | Similar room structure with more newly visible area; ORB cannot estimate |
+
+The candidate mask is the existing 48×48 filled-contour output from `MinimapGeometryExtractor`, computed independently for each frame. These raw mask comparisons do not account for pan/zoom transforms and must not be used as production thresholds.
+
+This sequence suggests a possible complementary role for candidate-geometry overlap: it may help distinguish a genuinely different layout from a same-layout frame with low texture or partial visibility. However, the values overlap across other same-recording pairs, and no independent labels exist. No threshold is justified from this single video.
 
 Across the 23 adjacent PRESENT pairs, 18 passed the numeric thresholds when the mandatory independent display-mode evidence check was deliberately omitted. The remaining pairs were not adjudicated as true or false matches. These counts are not false-accept or false-reject rates.
 
@@ -145,8 +149,8 @@ This is not a production acceptance result: the Python reproduction uses OpenCV 
 
 The recording contains a useful same-geometry positive pair and a visually different-layout pair rejected by low mutual-match count. It does not provide a confirmed false-accept example or a statistically meaningful error rate. Keep the independent mode check and fail-closed production behavior until a larger independently labeled set exists.
 
-The current production code remains fail-closed: `MinimapPairwiseRegistrar` sets `displayModeEvidenceAvailable=false`, so the quality gate rejects pairs as `DISPLAY_MODE_UNVERIFIED`. This experiment does not justify enabling that flag, nor does it establish a confirmed ORB false-accept in the recording.
+The current production code remains fail-closed: `MinimapPairwiseRegistrar` sets `displayModeEvidenceAvailable=false`, so the quality gate rejects pairs as `DISPLAY_MODE_UNVERIFIED`. This experiment does not justify enabling that flag. It provides a possible low-match false-reject case, not a confirmed false-accept; all labels remain provisional visual judgments.
 
-A future content-consistency gate must distinguish stable room geometry from dynamic player markers, brightness changes, overlays, and genuinely different layouts. In particular, do not use raw whole-crop pixel difference alone. Before designing thresholds, collect and independently label pairs that include same-room marker movement, lighting changes, pan/zoom, overlays, and different-level/layout transitions.
+A future content-consistency gate must distinguish stable room geometry from dynamic player markers, brightness changes, overlays, partial visibility, and genuinely different layouts. Do not use raw whole-crop pixel difference or raw candidate-mask IoU alone. Before designing thresholds, collect and independently label pairs that include same-room marker movement, lighting changes, pan/zoom, overlays, low-texture/occluded frames, and different-level/layout transitions.
 
 The current fail-closed behavior is unchanged. No source code, registration thresholds, map-fusion rules, APK, or device claims were changed by this experiment.

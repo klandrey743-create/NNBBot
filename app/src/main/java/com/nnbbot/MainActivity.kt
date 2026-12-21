@@ -139,7 +139,7 @@ class MainActivity : Activity() {
             }.start()
         })
         body.addView(TextView(this).apply {
-            text = "Режим первой версии: наблюдение без игровых касаний. Классификатор экранов, реконструкция карты и планировщик будут включены после анализа реальных диагностических сессий."
+            text = "Режим первой версии: только наблюдение. Приложение не запрашивает Accessibility Service и не отправляет игровые касания. Классификатор экранов, реконструкция карты и планировщик будут развиваться после анализа реальных диагностических сессий."
             textSize = 13f
             setPadding(0, 24, 0, 0)
         })
@@ -147,7 +147,6 @@ class MainActivity : Activity() {
         scroll.addView(body)
         setContentView(scroll, ViewGroup.LayoutParams(-1, -1))
     }
-
 
     private fun checkForUpdates() {
         if (updateCheckRunning) return
@@ -218,11 +217,6 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             return
         }
-        if (!isAccessibilityEnabled()) {
-            status.text = "Включи NNBBot в настройках специальных возможностей."
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            return
-        }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 41)
             status.text = "Разреши уведомления, затем снова нажми «Запустить наблюдение»."
@@ -230,11 +224,6 @@ class MainActivity : Activity() {
         }
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         startActivityForResult(manager.createScreenCaptureIntent(), PROJECTION_REQUEST)
-    }
-
-    private fun isAccessibilityEnabled(): Boolean {
-        val value = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        return value.split(':').any { it.equals("$packageName/com.nbbot.NnbAccessibilityService", true) }
     }
 
     private fun refresh() {
@@ -257,10 +246,9 @@ class MainActivity : Activity() {
         }
         status.text = listOf(
             "Overlay: ${if (Settings.canDrawOverlays(this)) "разрешён" else "не разрешён"}",
-            "Accessibility: ${if (isAccessibilityEnabled()) "включена" else "не включена"}",
             "GitHub upload: ${if (UploadConfigStore.isConfigured(this)) "настроен" else "не настроен"}",
             healthText,
-            "Режим: наблюдение без игровых касаний"
+            "Режим: OBSERVE — без игровых касаний и жестов"
         ).joinToString("\n")
         if (::repo.isInitialized && UploadConfigStore.isConfigured(this)) repo.setText(UploadConfigStore.repository(this))
     }

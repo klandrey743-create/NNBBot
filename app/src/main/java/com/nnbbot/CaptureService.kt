@@ -545,9 +545,8 @@ class CaptureService : Service() {
             watchdogHandler.removeCallbacks(watchdog)
             try { display?.release() } catch (_: Throwable) {}
             display = null
-            try { reader?.setOnImageAvailableListener(null, null) } catch (_: Throwable) {}
-            try { reader?.close() } catch (_: Throwable) {}
-            reader = null
+            val oldReader = reader
+            try { oldReader?.setOnImageAvailableListener(null, null) } catch (_: Throwable) {}
             val oldProjection = projection
             projection = null
             val callback = projectionCallback
@@ -567,9 +566,13 @@ class CaptureService : Service() {
                 }
                 if (oldCaptureThread.isAlive) drained = false
             }
-            captureThread = null
-            captureHandler = null
-            MinimapPairwiseRegistrar.reset()
+            try { oldReader?.close() } catch (_: Throwable) {}
+            reader = null
+            if (drained) {
+                captureThread = null
+                captureHandler = null
+                MinimapPairwiseRegistrar.reset()
+            }
             if (processing.get()) drained = false
             return drained
         } finally {

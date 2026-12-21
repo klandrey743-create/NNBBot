@@ -37,11 +37,11 @@
 - `observe(frameName: String?, geometryStatus: String?, rawMaskRows: Any?): Map<String, Any?>`
 - Output fields: `status`, `reason`, `source_frame`, `target_frame`, `source_candidate_cells`, `target_candidate_cells`, `intersection_cells`, `union_cells`, `iou`, `smaller_mask_containment`, `dice_coefficient`, `area_ratio`, `centroid_distance_normalized`, `coordinate_space`, `alignment`, `diagnostic_only`, `registration_decision`, `world_map_ready`, `world_map_merge_allowed`.
 
-- [ ] Write tests first using packed 48×48 masks extracted from video frames 81.0, 82.8, 84.6 and 86.4 s.
-- [ ] Verify RED through the Android CI Unit Tests job.
-- [ ] Implement strict mask validation and sequential direct-overlap metrics, without thresholds.
-- [ ] Verify GREEN for all three recorded pairs and invalid/reset cases.
-- [ ] Commit the core comparator and tests.
+- [x] Write tests first using packed 48×48 masks extracted from video frames 81.0, 82.8, 84.6 and 86.4 s.
+- [x] Verify RED through the Android CI Unit Tests job.
+- [x] Implement strict mask validation and sequential direct-overlap metrics, without thresholds.
+- [x] Verify GREEN for all three recorded pairs and invalid/reset cases.
+- [x] Commit the core comparator and tests.
 
 ### Task 2: Analyzer and capture lifecycle integration
 
@@ -55,11 +55,11 @@
 - The overlap audit advances on valid geometry even if ORB rejects the pair.
 - Capture start, pause/resume, absent/unknown minimap, analysis errors and release reset the overlap audit.
 
-- [ ] Integrate the audit after candidate geometry extraction.
-- [ ] Add a coordinated reset helper for lifecycle breaks only; do not couple resets to ORB quality rejection.
-- [ ] Review all direct `MinimapPairwiseRegistrar.reset()` call sites and map each lifecycle reason.
-- [ ] Verify Kotlin compilation, existing tests and OBSERVE-only source guard in CI.
-- [ ] Commit analyzer/lifecycle integration.
+- [x] Integrate the audit after candidate geometry extraction.
+- [x] Add a coordinated reset helper for lifecycle breaks only; do not couple resets to ORB quality rejection.
+- [x] Review all direct `MinimapPairwiseRegistrar.reset()` call sites and map each lifecycle reason.
+- [x] Verify Kotlin compilation, existing tests and OBSERVE-only source guard in CI.
+- [x] Commit analyzer/lifecycle integration.
 
 ### Task 3: Diagnostic persistence and documentation
 
@@ -72,12 +72,12 @@
 - Modify: `docs/IMPLEMENTATION_STATUS.md`
 - Modify: `docs/PROJECT_HANDOFF_AND_ROADMAP.md`
 
-- [ ] Persist `geometry_overlap_audit` in per-frame JSON and increment DiagnosticVisualizer details schema to 7.
-- [ ] Carry the audit into the matching frame entry in `registration_audit.json`.
-- [ ] Add an exporter test that proves the nested audit survives serialization.
-- [ ] Document exact metric definitions, unaligned normalized-grid semantics, limitations, and no-decision invariants.
-- [ ] Run full Android CI and review the final diff against this plan/spec.
-- [ ] Create a PR; do not publish an APK or Release.
+- [x] Persist `geometry_overlap_audit` in per-frame JSON and increment DiagnosticVisualizer details schema to 7.
+- [x] Carry the audit into the matching frame entry in `registration_audit.json`.
+- [x] Add an exporter test that proves the nested audit survives serialization.
+- [x] Document exact metric definitions, unaligned normalized-grid semantics, limitations, and no-decision invariants.
+- [x] Run full Android CI and review the final diff against this plan/spec.
+- [x] Create a PR; do not publish an APK or Release.
 
 ## Execution rulings
 - Ruling: keep the audit diagnostic-only with no numeric classification thresholds — the available 18.12 recording is useful for spot checks but is not an independently labelled dataset.

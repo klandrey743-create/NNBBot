@@ -117,6 +117,7 @@ object MinimapPairwiseRegistrar {
             val to = MatOfPoint2f()
             val inlierMask = Mat()
             val transform = Mat()
+            var estimatedTransform: Mat? = null
             try {
                 matcher.knnMatch(oldDescriptors, descriptors, pairs, 2)
                 matcher.knnMatch(descriptors, oldDescriptors, reversePairs, 2)
@@ -174,8 +175,8 @@ object MinimapPairwiseRegistrar {
                     RANSAC_MAX_ITERATIONS, RANSAC_CONFIDENCE,
                     RANSAC_REFINE_ITERATIONS
                 )
+                estimatedTransform = estimated
                 estimated.copyTo(transform)
-                estimated.release()
                 if (transform.empty() || transform.rows() != 2 || transform.cols() != 3) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
                     anchorChainState.reset()
@@ -331,6 +332,7 @@ object MinimapPairwiseRegistrar {
                 to.release()
                 inlierMask.release()
                 transform.release()
+                estimatedTransform?.release()
             }
         } catch (t: Throwable) {
             reset()

@@ -76,12 +76,12 @@ class CaptureService : Service() {
             STOP -> stopCapture(true, "user_stop")
             PAUSE -> pauseCapture()
             RESUME -> resumeCapture()
-            START -> startCapture(intent)
+            START -> startCapture(intent, startId)
         }
         return START_NOT_STICKY
     }
 
-    private fun startCapture(intent: Intent) {
+    private fun startCapture(intent: Intent, startId: Int) {
         if (projection != null) {
             DiagnosticStore.event("capture_start_ignored", mapOf("reason" to "already_active"))
             return

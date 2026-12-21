@@ -99,7 +99,8 @@ internal class MinimapAnchorChainState {
                 "reason" to reason,
                 "direct_comparison" to mapOf(
                     "status" to "comparison_unavailable",
-                    "reason" to "CHAIN_REANCHORED_AFTER_DISCONTINUITY"
+                    "reason" to "CHAIN_REANCHORED",
+                    "reanchor_reason" to reason
                 )
             )
         } else {

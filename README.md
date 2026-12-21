@@ -10,4 +10,6 @@ The initial engine is OBSERVE-only: it does not send gameplay taps, gestures or 
 
 See docs/IMPLEMENTATION_STATUS.md.
 
+Build safety: a manual `Android CI` dispatch on `main` creates a signed device-test candidate artifact by default (`publish_release=false`). A public GitHub Release is created only by a separate explicit `publish_release=true` dispatch after device preflight and user approval. See [APK build and release policy](docs/BUILD_RELEASE_POLICY.md).
+
 See [OBSERVE-only boundary and map semantics](docs/OBSERVE_ONLY_AND_MAP_SEMANTICS.md) and [release readiness / device validation](docs/RELEASE_READINESS_DEVICE_VALIDATION.md).

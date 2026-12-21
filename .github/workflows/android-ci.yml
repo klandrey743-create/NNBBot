@@ -94,8 +94,8 @@ jobs:
           if bundle["storeType"].upper() != "PKCS12":
               raise SystemExit("Unexpected keystore type; expected PKCS12.")
           for field in ["storePassword", "keyPassword", "keyAlias", "storeType"]:
-              if any(char in str(bundle[field]) for char in ["\\r", "\\n", "\\0"]):
-                  raise SystemExit("Signing bundle field contains an unsupported line break or NUL: " + field)
+              if any(ord(char) < 32 for char in str(bundle[field])):
+                  raise SystemExit("Signing bundle field contains a control character: " + field)
 
           keystore_path = Path(os.environ["RUNNER_TEMP"]) / "nnbbot-release.p12"
           keystore_path.write_bytes(base64.b64decode(bundle["keystoreBase64"], validate=True))

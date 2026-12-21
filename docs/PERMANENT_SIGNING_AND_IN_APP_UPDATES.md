@@ -39,3 +39,11 @@ Android normally requires user confirmation for this type of installation. The a
 ## CI sequence
 
 The quality job runs unit tests and lint. The APK job depends on it, so no release APK is assembled or published unless both pass. Pull requests build only the development APK. A signed user release is published only on pushes to main or manual workflow runs on main.
+
+## One-time signing-key transition gate
+
+The release workflow compares the candidate APK signing certificate with the latest published APK. A mismatch fails closed by default.
+
+For the one-time transition described above, an authorized repository maintainer must manually run the `Android CI` workflow on `main` and explicitly set `allow_signing_key_migration=true`. This is not a normal update path: devices with the old certificate must uninstall the old app and install the first APK signed by the permanent key. Do not use this option for routine releases.
+
+After that first permanent-key release, leave the option false. The workflow will require exact signing-certificate continuity for every subsequent release.

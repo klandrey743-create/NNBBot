@@ -61,6 +61,7 @@ object MinimapPairwiseRegistrar {
             val currentPoints = keypoints.toArray()
             if (descriptors.empty() || currentPoints.isEmpty()) {
                 replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
+                anchorChainState.reset()
                 return@synchronized mapOf(
                     "status" to "registration_unavailable",
                     "reason" to "NO_FEATURE_DESCRIPTORS",
@@ -149,6 +150,7 @@ object MinimapPairwiseRegistrar {
 
                 if (goodMatches < 3) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
+                    anchorChainState.reset()
                     return@synchronized rejected("TOO_FEW_MUTUAL_MATCHES", currentPoints.size, ratioTestMatches, goodMatches, sourceFrameName, currentFrameName)
                 }
 
@@ -164,6 +166,7 @@ object MinimapPairwiseRegistrar {
                 estimated.release()
                 if (transform.empty() || transform.rows() != 2 || transform.cols() != 3) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
+                    anchorChainState.reset()
                     return@synchronized rejected("RANSAC_TRANSFORM_UNAVAILABLE", currentPoints.size, ratioTestMatches, goodMatches, sourceFrameName, currentFrameName)
                 }
 
@@ -173,6 +176,7 @@ object MinimapPairwiseRegistrar {
                 val ty = transform.get(1, 2)?.firstOrNull()
                 if (a == null || b == null || tx == null || ty == null) {
                     replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
+                    anchorChainState.reset()
                     return@synchronized rejected("INVALID_TRANSFORM_MATRIX", currentPoints.size, ratioTestMatches, goodMatches, sourceFrameName, currentFrameName)
                 }
                 val scale = sqrt(a * a + b * b)

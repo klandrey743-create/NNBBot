@@ -30,10 +30,12 @@ The bundle contains the private signing key and passwords. Losing it prevents fu
 
 ## Release versioning and assets
 
-The manual Release workflow builds the Release variant and publishes:
+A manual dispatch of `Android CI` on `main` builds the Release variant and, by default, uploads a signed device-test candidate artifact:
 
 - `NNBBot.apk`
 - `NNBBot-update.json`
+
+The artifact is named `NNBBot-signed-release-candidate` and is retained for 14 days. The default input `publish_release=false` does not create a GitHub Release. Publication is a separate job and runs only when the user-approved manual dispatch explicitly sets `publish_release=true`. The publication job downloads the artifact and rechecks its package, tag and SHA-256 before creating the release.
 
 Version values are generated from the Actions run:
 - `versionCode = 1000 + GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT`
@@ -51,6 +53,8 @@ The workflow requires the new versionCode to exceed the latest published manifes
 5. It verifies the APK package ID and signing certificate against the installed app.
 6. It opens the Android system installer using a FileProvider content URI.
 7. Android displays its confirmation UI; the user confirms installation.
+
+A signed candidate artifact is not discoverable through the in-app updater because the updater reads the latest published GitHub Release. Install a candidate manually over the existing app to validate capture and lifecycle before publication. After a new Release is published, the installed candidate can check for and install the newer release through the in-app updater.
 
 The app cannot silently bypass Android's installation confirmation or install an APK whose signing identity is incompatible with the installed package.
 
@@ -71,6 +75,7 @@ No migration is currently justified by the historical evidence. Do not use the m
 ## Workflow boundaries
 
 - Pushes, pull requests and ordinary CI runs perform quality checks only.
-- A signed Release APK is built and published only by an explicit manual dispatch on `main`, after quality passes and after user approval.
+- A manual dispatch on `main` builds a signed candidate artifact by default; it does not publish a Release.
+- A GitHub Release is published only when the separate `publish_release=true` input is explicitly selected after user approval and the candidate build succeeds.
 - The signing bundle is required for Release signing; Debug builds are not substitutes for the user-facing Release APK.
 - The separate signing verifier is read-only with respect to releases: it does not generate keys, build APKs or publish releases.

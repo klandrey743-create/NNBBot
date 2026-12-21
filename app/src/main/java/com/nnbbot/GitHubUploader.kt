@@ -54,6 +54,59 @@ object GitHubUploader {
         }
     }
 
+    /**
+     * Publishes a metadata-only game-folder inventory as one JSON file.
+     * File contents are never included.
+     */
+    fun uploadInventory(context: Context, inventory: JSONObject): UploadResult {
+        return try {
+            val repo = UploadConfigStore.repository(context)
+            val token = UploadConfigStore.token(context)
+                ?: return UploadResult(false, "Токен GitHub не настроен.", 0, 1)
+            val base = "https://api.github.com/repos/$repo"
+            val repository = getJson(base, token)
+            if (!repository.optBoolean("private")) return UploadResult(false, "Репозиторий должен быть приватным.", 0, 1)
+            val branch = repository.optString("default_branch").ifBlank { "main" }
+            val refUrl = "$base/git/ref/heads/${encodePathSegment(branch)}"
+            val parentSha = getJson(refUrl, token).optJSONObject("object")?.optString("sha").orEmpty()
+            if (parentSha.isBlank()) throw IllegalStateException("GitHub не вернул текущую версию ветки.")
+            val baseTreeSha = getJson("$base/git/commits/$parentSha", token)
+                .optJSONObject("tree")?.optString("sha").orEmpty()
+            if (baseTreeSha.isBlank()) throw IllegalStateException("GitHub не вернул дерево репозитория.")
+
+            val bytes = inventory.toString(2).toByteArray(Charsets.UTF_8)
+            if (bytes.size > 20 * 1024 * 1024) throw IllegalStateException("Справочник превышает 20 МБ.")
+            val blob = postJson("$base/git/blobs", token, JSONObject()
+                .put("content", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                .put("encoding", "base64"))
+            val blobSha = blob.optString("sha")
+            if (blobSha.isBlank()) throw IllegalStateException("GitHub не вернул SHA справочника.")
+
+            val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+                .format(java.util.Date())
+            val filePath = "game-folder-inventories/inventory-$stamp/file-inventory.json"
+            val tree = postJson("$base/git/trees", token, JSONObject()
+                .put("base_tree", baseTreeSha)
+                .put("tree", JSONArray().put(JSONObject()
+                    .put("path", filePath).put("mode", "100644").put("type", "blob").put("sha", blobSha))))
+            val treeSha = tree.optString("sha")
+            if (treeSha.isBlank()) throw IllegalStateException("GitHub не создал дерево справочника.")
+            val commit = postJson("$base/git/commits", token, JSONObject()
+                .put("message", "Upload game folder inventory $stamp")
+                .put("tree", treeSha).put("parents", JSONArray().put(parentSha)))
+            val commitSha = commit.optString("sha")
+            if (commitSha.isBlank()) throw IllegalStateException("GitHub не создал коммит справочника.")
+            val updated = patchJson("$base/git/refs/heads/${encodePathSegment(branch)}", token,
+                JSONObject().put("sha", commitSha).put("force", false))
+            if (updated == null) throw IllegalStateException("GitHub не подтвердил публикацию справочника.")
+            val publishedSha = getJson(refUrl, token).optJSONObject("object")?.optString("sha").orEmpty()
+            if (publishedSha != commitSha) throw IllegalStateException("Проверка публикации справочника не пройдена.")
+            UploadResult(true, "Справочник опубликован: $filePath", 1, 1)
+        } catch (t: Throwable) {
+            UploadResult(false, errorMessage(t), 0, 1, (t as? GitHubApiException)?.code)
+        }
+    }
+
     fun upload(
         context: Context,
         sessionDirectory: File,

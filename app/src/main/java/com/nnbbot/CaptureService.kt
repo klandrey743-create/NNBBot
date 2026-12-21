@@ -90,6 +90,9 @@ class CaptureService : Service() {
         val persistedState = runtimePrefs.getString(PREF_SESSION_STATE, SESSION_STATE_IDLE)
         if (persistedState == SESSION_STATE_FINALIZING) {
             DiagnosticStore.event("capture_start_ignored", mapOf("reason" to "previous_session_finalizing"))
+            // This service may have been created through startForegroundService(). It
+            // cannot remain started without entering foreground mode.
+            stopSelf(startId)
             return
         }
         if (persistedState == SESSION_STATE_FAILED) {
@@ -102,10 +105,12 @@ class CaptureService : Service() {
             if (exportIncomplete) {
                 if (captureWorkerGate.hasLiveWorker()) {
                     DiagnosticStore.event("capture_start_ignored", mapOf("reason" to "previous_worker_still_draining"))
+                    stopSelf(startId)
                     return
                 }
                 recoverInterruptedSession(applicationContext)
                 DiagnosticStore.event("capture_start_ignored", mapOf("reason" to "previous_session_recovery_started"))
+                stopSelf(startId)
                 return
             }
         }
@@ -113,6 +118,7 @@ class CaptureService : Service() {
             DiagnosticStore.event("capture_start_ignored", mapOf(
                 "reason" to "previous_capture_worker_still_running_or_starting"
             ))
+            stopSelf(startId)
             return
         }
         val resultCode = intent.getIntExtra(RESULT_CODE, 0)

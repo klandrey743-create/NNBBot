@@ -163,6 +163,10 @@ jobs:
               raise SystemExit("Update manifest apkAsset is not NNBBot.apk.")
           if manifest.get("packageName") != "com.nbbot.debug":
               raise SystemExit("Latest update manifest packageName is not com.nbbot.debug.")
+          if type(manifest.get("versionCode")) is not int or manifest["versionCode"] <= 0:
+              raise SystemExit("Latest update manifest versionCode must be a positive integer.")
+          if not re.fullmatch(r"[0-9a-fA-F]{64}", str(manifest.get("sha256", ""))):
+              raise SystemExit("Latest update manifest sha256 must be 64 hexadecimal characters.")
 
           download(assets["NNBBot.apk"], temp_apk)
           apk_digest = hashlib.sha256(temp_apk.read_bytes()).hexdigest()

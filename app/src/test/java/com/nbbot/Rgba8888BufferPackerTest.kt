@@ -33,7 +33,7 @@ class Rgba8888BufferPackerTest {
             source, width = 2, height = 1, rowStride = 8, pixelStride = 4
         )
 
-        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8), packed)
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8), packed ?: throw AssertionError("expected packed pixel bytes"))
     }
 
     @Test fun rejectsBufferTruncatedBeforeLastPixel() {

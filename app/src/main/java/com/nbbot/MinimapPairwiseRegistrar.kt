@@ -26,6 +26,7 @@ object MinimapPairwiseRegistrar {
     private val lock = Any()
     private val orb by lazy { ORB.create(MAX_FEATURES) }
     private val matcher by lazy { BFMatcher.create(Core.NORM_HAMMING, false) }
+    private val anchorChainState = MinimapAnchorChainState()
     private var previousKeypoints: Array<org.opencv.core.KeyPoint>? = null
     private var previousDescriptors: Mat? = null
     private var previousWidth = 0
@@ -39,6 +40,7 @@ object MinimapPairwiseRegistrar {
         previousWidth = 0
         previousHeight = 0
         previousFrameName = null
+        anchorChainState.reset()
     }
 
     fun observe(gray: Mat, currentFrameName: String? = null): Map<String, Any?> = synchronized(lock) {
@@ -72,6 +74,7 @@ object MinimapPairwiseRegistrar {
             val sourceFrameName = previousFrameName
             if (oldDescriptors == null || oldPoints == null) {
                 replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
+                anchorChainState.begin(currentFrameName, gray.cols(), gray.rows())
                 return@synchronized mapOf(
                     "status" to "registration_warmup",
                     "reason" to "FIRST_CONFIRMED_FRAME",
@@ -83,6 +86,8 @@ object MinimapPairwiseRegistrar {
                 val oldWidth = previousWidth
                 val oldHeight = previousHeight
                 replacePrevious(currentPoints, descriptors, gray.cols(), gray.rows(), currentFrameName)
+                anchorChainState.reset()
+                anchorChainState.begin(currentFrameName, gray.cols(), gray.rows())
                 return@synchronized mapOf(
                     "status" to "registration_rejected",
                     "reason" to "VIEWPORT_DIMENSIONS_CHANGED",
@@ -222,7 +227,22 @@ object MinimapPairwiseRegistrar {
                     inlierGridRowCount = inlierGridRows.size
                 )
                 val decision = MinimapRegistrationQualityGate.evaluate(evidence)
+                val chainAudit = if (decision.acceptedForDiagnostics &&
+                    !sourceFrameName.isNullOrBlank() && !currentFrameName.isNullOrBlank()
+                ) {
+                    anchorChainState.acceptEdge(
+                        sourceFrameName,
+                        currentFrameName,
+                        MinimapTransformChainAudit.Affine2x3(a, -b, tx, b, a, ty),
+                        gray.cols(),
+                        gray.rows()
+                    )
+                } else {
+                    anchorChainState.reset()
+                    anchorChainState.begin(currentFrameName, gray.cols(), gray.rows())
+                }
                 val result = mapOf(
+                    "anchor_chain_audit" to chainAudit,
                     "status" to if (decision.acceptedForDiagnostics) "registration_candidate" else "registration_rejected",
                     "reason" to decision.reason,
                     "estimator" to "ORB_BF_HAMMING_MUTUAL_RATIO_RANSAC_PARTIAL_AFFINE",

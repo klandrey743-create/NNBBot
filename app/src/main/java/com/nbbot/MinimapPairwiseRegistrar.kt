@@ -241,7 +241,8 @@ object MinimapPairwiseRegistrar {
                     rotationDegrees = rotation,
                     translationXpx = tx,
                     translationYpx = ty,
-                    sameDisplayMode = true,
+                    sameDisplayMode = false,
+                    displayModeEvidenceAvailable = false,
                     inlierGridCellCount = inlierGridCells.size,
                     inlierGridColumnCount = inlierGridColumns.size,
                     inlierGridRowCount = inlierGridRows.size
@@ -312,7 +313,8 @@ object MinimapPairwiseRegistrar {
                         listOf(b, a, ty)
                     ),
                     "accepted_for_diagnostics" to decision.acceptedForDiagnostics,
-                    "same_display_mode_basis" to "CONSECUTIVE_CONFIRMED_MINIMAP_FRAMES",
+                    "display_mode_evidence_available" to false,
+                    "same_display_mode_basis" to "UNVERIFIED_NO_INDEPENDENT_MODE_CLASSIFIER",
                     "world_map_merge_allowed" to false
                 )
                 if (!decision.acceptedForDiagnostics) {
@@ -454,7 +456,8 @@ object MinimapPairwiseRegistrar {
                 rotationDegrees = rotation,
                 translationXpx = tx,
                 translationYpx = ty,
-                sameDisplayMode = true,
+                sameDisplayMode = false,
+                displayModeEvidenceAvailable = false,
                 inlierGridCellCount = cells.size,
                 inlierGridColumnCount = columns.size,
                 inlierGridRowCount = rows.size

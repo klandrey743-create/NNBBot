@@ -86,6 +86,29 @@ class CaptureService : Service() {
             DiagnosticStore.event("capture_start_ignored", mapOf("reason" to "already_active"))
             return
         }
+        val runtimePrefs = getSharedPreferences("runtime", MODE_PRIVATE)
+        val persistedState = runtimePrefs.getString(PREF_SESSION_STATE, SESSION_STATE_IDLE)
+        if (persistedState == SESSION_STATE_FINALIZING) {
+            DiagnosticStore.event("capture_start_ignored", mapOf("reason" to "previous_session_finalizing"))
+            return
+        }
+        if (persistedState == SESSION_STATE_FAILED) {
+            val previousPath = runtimePrefs.getString(PREF_SESSION_DIRECTORY, null)
+            val previousSession = previousPath?.let { java.io.File(it) }
+            val exportIncomplete = previousSession?.isDirectory == true &&
+                (!java.io.File(previousSession, "report.json").isFile ||
+                    !java.io.File(previousSession, "manifest.json").isFile ||
+                    !java.io.File(previousSession, "events.jsonl").isFile)
+            if (exportIncomplete) {
+                if (captureWorkerGate.hasLiveWorker()) {
+                    DiagnosticStore.event("capture_start_ignored", mapOf("reason" to "previous_worker_still_draining"))
+                    return
+                }
+                recoverInterruptedSession(applicationContext)
+                DiagnosticStore.event("capture_start_ignored", mapOf("reason" to "previous_session_recovery_started"))
+                return
+            }
+        }
         if (!reserveCaptureStart()) {
             DiagnosticStore.event("capture_start_ignored", mapOf(
                 "reason" to "previous_capture_worker_still_running_or_starting"

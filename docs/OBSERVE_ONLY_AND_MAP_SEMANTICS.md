@@ -51,3 +51,7 @@ Do not enable any of the following as part of routine cleanup or release prepara
 - automated game interaction.
 
 Any proposal to leave OBSERVE mode requires a separate design review, labelled test data, explicit user approval, and new tests proving that UNKNOWN remains unknown and that uncertain geometry is not promoted to a semantic class.
+
+## Diagnostic JSON versioning
+
+The nested map summary has its own `schema_version: 2`. The surrounding `DiagnosticVisualizer` details document uses `schema_version: 6`. These are separate versioned contracts: changing the map summary does not make the top-level diagnostic version interchangeable with the map schema version.

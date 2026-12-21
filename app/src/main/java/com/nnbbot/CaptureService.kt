@@ -106,7 +106,7 @@ class CaptureService : Service() {
         surfaceRecoveryResult = "NOT_ATTEMPTED"
         surfaceRecoveryAttempted.set(false)
         resetCaptureStats()
-        getSharedPreferences("runtime", MODE_PRIVATE).edit()
+        getSharedPreferences("runtime", Context.MODE_PRIVATE).edit()
             .putBoolean("capture_active", false)
             .putBoolean("capture_paused", false)
             .putString("capture_health", "STARTING")

@@ -11,12 +11,12 @@
 - PR #24 records the historical signing evidence and corrects the earlier false suggestion that the last release used a temporary runner key.
 - Last published release: `build-222-1`, Actions run [50605118495](https://github.com/klandrey743-create/NNBBot/actions/runs/50605118495).
 - The run logs show `ANDROID_SIGNING_BUNDLE` was present and decoded. Published APK signer SHA-256: `ee8cd83b4a4bdb0e40b6731d65c7dc5b76eebfde7779ebe7c125b0bb78da1573`.
-- PR #25 adds a manually triggered, non-publishing verifier for the current secret. Its CI run [50751002333](https://github.com/klandrey743-create/NNBBot/actions/runs/50751002333) passed Unit Tests and Android Lint; its release job was skipped. This verifies the PR's code quality, **not** the secret's current signer until the verifier is manually run on `main`.
+- The initial verifier-only PR #25 head passed CI in run [50751002333](https://github.com/klandrey743-create/NNBBot/actions/runs/50751002333). The PR has since been expanded with signing-contract checks, removal of the gesture-capable AccessibilityService, candidate-only map semantics and documentation corrections; that expanded head requires its own fresh CI run. The verifier has not yet been run on `main`, so the current secret's signer is not yet confirmed.
 - No new APK has been published as part of this work.
 - No physical-device integration report is available. Device validation remains blocked/pending.
 - Release package ID is `com.nbbot.debug`; Debug package ID is `com.nbbot.debug.dev`.
-- Current source uses MediaProjection for user-consented screen capture. AccessibilityService is not required for this flow and is being removed from the app to eliminate an unnecessary gesture-capable path and permission requirement.
-- Pairwise registration remains fail-closed. No global map fusion, path planning or gameplay input is enabled.
+- Current source uses MediaProjection for user-consented screen capture. The gesture-capable AccessibilityService, its manifest declaration and configuration have been removed. CI now rejects reintroduction of gesture-dispatch APIs or that service identifier under `app/src/main`.
+- Pairwise registration remains fail-closed. Map summary schema version 2 uses only `candidate_cells` and `visible_cells`; the ambiguous `occupied_cells` alias is removed. `world_map_ready=false` and `world_map_merge_allowed=false`. No global map fusion, path planning or gameplay input is enabled. See `OBSERVE_ONLY_AND_MAP_SEMANTICS.md`.
 
 ## Release process: avoid circular gates
 

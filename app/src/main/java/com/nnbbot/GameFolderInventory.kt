@@ -83,11 +83,12 @@ object GameFolderInventory {
         }
 
         walk(rootId, "", 0)
+        val assetDiscovery = buildAssetDiscovery(entries)
         val generatedAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }.format(Date())
         return JSONObject()
-            .put("schemaVersion", 1)
+            .put("schemaVersion", 2)
             .put("kind", "game_folder_file_inventory")
             .put("generatedAtUtc", generatedAt)
             .put("rootDisplayName", rootId.substringAfterLast(':').substringAfterLast('/'))
@@ -97,6 +98,76 @@ object GameFolderInventory {
             .put("entryCount", entries.length())
             .put("truncated", truncated)
             .put("contentsUploaded", false)
+            .put("assetDiscovery", assetDiscovery)
             .put("entries", entries)
     }
+
+    /**
+     * Classifies resource-like files using names, extensions and provider metadata only.
+     * No file descriptor is opened and no archive or asset payload is read.
+     */
+    private fun buildAssetDiscovery(entries: JSONArray): JSONObject {
+        val summaries = LinkedHashMap<String, MutableMap<String, Long>>()
+        val candidates = JSONArray()
+        val mapNameMatches = JSONArray()
+        var candidateCount = 0
+        var mapNameMatchCount = 0
+        val maxCandidates = 500
+        val maxMapNameMatches = 250
+
+        for (index in 0 until entries.length()) {
+            val entry = entries.optJSONObject(index) ?: continue
+            if (entry.optString("type") != "file") continue
+            val path = entry.optString("path")
+            val extension = entry.optString("extension").takeIf { it.isNotBlank() && it != "null" }
+            val candidate = GameAssetCandidateClassifier.classify(path, extension) ?: continue
+            candidateCount++
+
+            val size = if (entry.isNull("sizeBytes")) 0L else entry.optLong("sizeBytes", 0L).coerceAtLeast(0L)
+            val aggregate = summaries.getOrPut(candidate.category) {
+                linkedMapOf("count" to 0L, "knownBytes" to 0L)
+            }
+            aggregate["count"] = (aggregate["count"] ?: 0L) + 1L
+            aggregate["knownBytes"] = (aggregate["knownBytes"] ?: 0L) + size
+
+            if (candidates.length() < maxCandidates) {
+                candidates.put(JSONObject()
+                    .put("path", path)
+                    .put("extension", extension ?: JSONObject.NULL)
+                    .put("category", candidate.category)
+                    .put("reason", candidate.reason)
+                    .put("sizeBytes", if (entry.isNull("sizeBytes")) JSONObject.NULL else size))
+            }
+            if (candidate.mapRelatedName) {
+                mapNameMatchCount++
+                if (mapNameMatches.length() < maxMapNameMatches) {
+                    mapNameMatches.put(JSONObject()
+                        .put("path", path)
+                        .put("category", candidate.category)
+                        .put("sizeBytes", if (entry.isNull("sizeBytes")) JSONObject.NULL else size))
+                }
+            }
+        }
+
+        val summaryJson = JSONObject()
+        summaries.forEach { (category, values) ->
+            summaryJson.put(category, JSONObject()
+                .put("count", values["count"] ?: 0L)
+                .put("knownBytes", values["knownBytes"] ?: 0L))
+        }
+        return JSONObject()
+            .put("schemaVersion", 1)
+            .put("contentsRead", false)
+            .put("archiveContentsRead", false)
+            .put("candidateCount", candidateCount)
+            .put("candidateListLimit", maxCandidates)
+            .put("candidateListTruncated", candidateCount > candidates.length())
+            .put("categorySummary", summaryJson)
+            .put("candidates", candidates)
+            .put("mapNameMatchCount", mapNameMatchCount)
+            .put("mapNameMatchListLimit", maxMapNameMatches)
+            .put("mapNameMatchListTruncated", mapNameMatchCount > mapNameMatches.length())
+            .put("mapNameMatches", mapNameMatches)
+    }
+
 }

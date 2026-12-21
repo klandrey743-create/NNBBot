@@ -8,7 +8,7 @@ Security: no token or signing key is committed. GitHub upload credentials are en
 
 The initial engine is OBSERVE-only: it does not send gameplay taps, gestures or movement commands. Any future active-control mode requires a separate design review, validated diagnostics and explicit approval. Map output is candidate geometry only, not verified floor/wall/occupancy/walkability. A CI build proves packaging, not physical-device behavior.
 
-See docs/IMPLEMENTATION_STATUS.md.
+See [read-only game asset discovery](docs/GAME_ASSET_DISCOVERY.md) and docs/IMPLEMENTATION_STATUS.md.
 
 Build safety: a manual `Android CI` dispatch on `main` creates a signed device-test candidate artifact by default (`publish_release=false`). A public GitHub Release is created only by a separate explicit `publish_release=true` dispatch after device preflight and user approval. See [APK build and release policy](docs/BUILD_RELEASE_POLICY.md).
 

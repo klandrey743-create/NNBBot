@@ -70,3 +70,15 @@ Each confirmed frame now carries its source filename into the pairwise registrar
 ## Safety state
 
 The engine remains OBSERVE-only. No gameplay touch action is invoked by this pipeline.
+
+## Exported map-summary contract (schema version 2)
+
+The runtime summary is deliberately named and typed as candidate geometry:
+
+- `candidate_cells`: number of candidate-geometry cells in the latest accepted frame.
+- `visible_cells`: subset of candidate cells also marked visible in that frame.
+- `state_rows`: `U` = UNKNOWN, `E` = unverified geometry candidate, `V` = visible unverified geometry candidate.
+- `world_map_ready=false` and `world_map_merge_allowed=false`.
+- `merge_policy=REPLACE_WITH_LATEST_CONFIRMED_FRAME_NO_UNREGISTERED_UNION`.
+
+The former `occupied_cells` alias has been removed because it incorrectly implied semantic occupancy. Do not interpret any candidate cell as WALL, FLOOR, FREE, OCCUPIED or WALKABLE. See [OBSERVE-only boundary and map semantics](OBSERVE_ONLY_AND_MAP_SEMANTICS.md) for the complete contract.

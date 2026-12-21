@@ -124,11 +124,26 @@ The ORB/RANSAC reproduction produced:
 
 For comparison, the visually stable pair 80.0 s → 81.0 s had 293 inliers, 0.0121 px median error, and mean absolute pixel difference 1.39/255. The 81.0 s → 82.8 s pair has a higher raw pixel difference because marker position and shading change, while the gold-outline mask remains highly consistent. This warns against using a simple whole-image pixel-difference threshold as a content-consistency gate: it could reject valid same-geometry observations.
 
+
+### Different layout pair 82.8 s → 84.6 s: rejected before transform estimation
+
+The next consecutive PRESENT sample shows a clearly different minimap layout. The gold-outline mask IoU drops to 0.249 (versus 0.973 for 81.0 s → 82.8 s). ORB finds 17 ratio-test matches but only 1 mutual-best match, so no affine transform is estimated and the pair is below the 25-inlier minimum. The following pair, 84.6 s → 86.4 s, also remains weak: 11 ratio-test matches, 2 mutual-best matches, no transform, and gold-outline IoU 0.238.
+
+| Pair | Ratio matches | Mutual matches | RANSAC inliers | Gold-outline IoU | Outcome |
+|---|---:|---:|---:|---:|---|
+| 81.0 → 82.8 s (same visible room geometry) | 133 | 103 | 103 | 0.973 | Strong structural correspondence |
+| 82.8 → 84.6 s (visually different layout) | 17 | 1 | unavailable | 0.249 | Rejected: too few mutual matches |
+| 84.6 → 86.4 s (same changed layout sequence) | 11 | 2 | unavailable | 0.238 | Rejected: too few mutual matches |
+
+This is a useful positive/negative pair from one recording: the current ORB mutual-match stage tolerated marker/lighting changes in the same room and rejected the immediately following visibly different layout. It does **not** prove a zero false-accept rate; the pair labels are visual judgments, not an authoritative game-level ground truth.
+
 Across the 23 adjacent PRESENT pairs, 18 passed the numeric thresholds when the mandatory independent display-mode evidence check was deliberately omitted. The remaining pairs were not adjudicated as true or false matches. These counts are not false-accept or false-reject rates.
 
 This is not a production acceptance result: the Python reproduction uses OpenCV 4.13.0, while the Android app declares OpenCV 4.14.0, and no Kotlin/Android runtime was executed.
 
 ### Engineering consequence
+
+The recording contains a useful same-geometry positive pair and a visually different-layout pair rejected by low mutual-match count. It does not provide a confirmed false-accept example or a statistically meaningful error rate. Keep the independent mode check and fail-closed production behavior until a larger independently labeled set exists.
 
 The current production code remains fail-closed: `MinimapPairwiseRegistrar` sets `displayModeEvidenceAvailable=false`, so the quality gate rejects pairs as `DISPLAY_MODE_UNVERIFIED`. This experiment does not justify enabling that flag, nor does it establish a confirmed ORB false-accept in the recording.
 

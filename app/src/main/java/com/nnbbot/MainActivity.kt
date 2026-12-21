@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.provider.DocumentsContract
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -27,6 +28,24 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == FOLDER_REQUEST) {
+            if (resultCode == RESULT_OK && data?.data != null) {
+                val tree = data.data!!
+                val readFlags = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+                try {
+                    require(readFlags != 0) { "Android не выдал разрешение на чтение выбранной папки." }
+                    contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    getSharedPreferences("game_inventory", MODE_PRIVATE).edit()
+                        .putString("tree_uri", tree.toString()).apply()
+                    status.text = "Папка выбрана. Нажми кнопку сканирования ещё раз."
+                } catch (e: Exception) {
+                    status.text = "Не удалось сохранить доступ к папке: ${e.message}"
+                }
+            } else {
+                status.text = "Выбор папки отменён."
+            }
+            return
+        }
         if (requestCode != PROJECTION_REQUEST) return
         if (resultCode == RESULT_OK && data != null) {
             ContextCompat.startForegroundService(this, Intent(this, OverlayControllerService::class.java))
@@ -132,6 +151,7 @@ class MainActivity : Activity() {
                 refresh()
             }
         })
+        body.addView(button("Сканировать папку игры и отправить каталог") { scanAndUploadGameFolder() })
         body.addView(button("Проверить подключение") {
             Thread {
                 val message = GitHubUploader.testConnection(this)
@@ -146,6 +166,45 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this)
         scroll.addView(body)
         setContentView(scroll, ViewGroup.LayoutParams(-1, -1))
+    }
+
+    private fun scanAndUploadGameFolder() {
+        if (!UploadConfigStore.isConfigured(this)) {
+            status.text = "Сначала настрой приватный GitHub: укажи owner/repo и токен."
+            return
+        }
+        val saved = getSharedPreferences("game_inventory", MODE_PRIVATE).getString("tree_uri", null)
+        if (saved.isNullOrBlank()) {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            startActivityForResult(intent, FOLDER_REQUEST)
+            status.text = "Выбери папку Download/Log/NoNameBelow-51."
+            return
+        }
+        val tree = try { Uri.parse(saved) } catch (_: Exception) { null }
+        if (tree == null) {
+            status.text = "Сохранённый путь к папке недействителен. Выбери папку заново."
+            return
+        }
+        status.text = "Сканирую папку и вложенные каталоги. Содержимое файлов не читается..."
+        Thread {
+            val result = try {
+                val inventory = GameFolderInventory.scan(this, tree)
+                runOnUiThread { status.text = "Найдено ${inventory.optInt("fileCount")} файлов и ${inventory.optInt("directoryCount")} папок. Отправляю справочник в GitHub..." }
+                GitHubUploader.uploadInventory(this, inventory)
+            } catch (e: Exception) {
+                UploadResult(false, e.message ?: "Ошибка сканирования папки.", 0, 0)
+            }
+            runOnUiThread {
+                status.text = if (result.success) {
+                    "Каталог файлов отправлен в GitHub. ${result.message}"
+                } else {
+                    "Не удалось отправить каталог: ${result.message}"
+                }
+            }
+        }.start()
     }
 
     private fun checkForUpdates() {
@@ -256,5 +315,6 @@ class MainActivity : Activity() {
     companion object {
         const val ACTION_START_CAPTURE = "com.nnbbot.action.START_CAPTURE"
         private const val PROJECTION_REQUEST = 42
+        private const val FOLDER_REQUEST = 43
     }
 }

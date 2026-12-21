@@ -28,7 +28,7 @@ jobs:
 
       - name: Decode existing signing bundle (no key generation)
         env:
-          ANDROID_SIGNING_BUNDLE: \${{ secrets.ANDROID_SIGNING_BUNDLE }}
+          ANDROID_SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
         run: |
           test -n "$ANDROID_SIGNING_BUNDLE" || { echo "::error::ANDROID_SIGNING_BUNDLE is missing."; exit 1; }
           python3 - <<'PY'
@@ -67,7 +67,7 @@ jobs:
 
       - name: Verify stored key against latest published APK and manifest
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
           import hashlib

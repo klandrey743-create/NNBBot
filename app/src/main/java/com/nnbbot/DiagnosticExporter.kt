@@ -45,13 +45,14 @@ object DiagnosticExporter {
             createAnalysisOverview(session)
             createAdditionalOverviews(session)
             val registrationAudit = createRegistrationAudit(session)
+            val eventsFile = File(session, "events.jsonl")
+            if (!eventsFile.exists()) eventsFile.createNewFile()
             val sourceFiles = session.walkTopDown().filter { it.isFile && it.name !in setOf("manifest.json", "report.json") }.toList()
             val manifest = JSONArray()
             sourceFiles.forEach { file ->
                 manifest.put(JSONObject().put("path", file.relativeTo(session).path)
                     .put("bytes", file.length()).put("sha256", sha256(file)))
             }
-            val eventsFile = File(session, "events.jsonl")
             var eventCount = 0
             var summary: JSONObject? = null
             var bestSummaryScore = Long.MIN_VALUE

@@ -638,6 +638,55 @@ class CaptureService : Service() {
         const val SESSION_STATE_UPLOADED = "UPLOADED"
         const val SESSION_STATE_UPLOAD_FAILED = "UPLOAD_FAILED"
         const val SESSION_STATE_FAILED = "FAILED"
+
+        /**
+         * A process restart destroys MediaProjection and its HandlerThread. Recover the
+         * last persisted in-progress directory before the UI allows another session.
+         */
+        fun recoverInterruptedSession(context: Context) {
+            val appContext = context.applicationContext
+            val prefs = appContext.getSharedPreferences("runtime", MODE_PRIVATE)
+            val state = prefs.getString(PREF_SESSION_STATE, SESSION_STATE_IDLE)
+            val wasInProgress = prefs.getBoolean("capture_active", false) ||
+                state == SESSION_STATE_RECORDING || state == SESSION_STATE_FINALIZING
+            if (!wasInProgress) return
+
+            val persistedPath = prefs.getString(PREF_SESSION_DIRECTORY, null)
+            val sessionDirectory = persistedPath?.let(::java.io.File)
+            prefs.edit()
+                .putBoolean("capture_active", false)
+                .putBoolean("capture_paused", false)
+                .putString("capture_health", "RECOVERING_DIAGNOSTICS")
+                .putString(PREF_SESSION_STATE, SESSION_STATE_FINALIZING)
+                .apply()
+
+            if (sessionDirectory == null || !sessionDirectory.isDirectory) {
+                prefs.edit()
+                    .putString(PREF_SESSION_STATE, SESSION_STATE_FAILED)
+                    .putString("capture_health", "INCOMPLETE")
+                    .putString("upload_status_message", "Предыдущая запись прервана; папка сессии не найдена.")
+                    .apply()
+                return
+            }
+
+            Thread({
+                val exported = DiagnosticExporter.export(appContext, sessionDirectory)
+                val editor = prefs.edit()
+                    .putString(PREF_SESSION_STATE, if (exported != null) SESSION_STATE_READY else SESSION_STATE_FAILED)
+                    .putString("capture_health", "INCOMPLETE")
+                    .putString(
+                        "upload_status_message",
+                        if (exported != null) {
+                            "Предыдущая запись прервана перезапуском процесса; частичный архив готов к отправке."
+                        } else {
+                            "Предыдущая запись прервана; подготовить архив автоматически не удалось."
+                        }
+                    )
+                if (exported != null) editor.putString(PREF_SESSION_DIRECTORY, exported.absolutePath)
+                editor.apply()
+            }, "NNBBot-Diagnostic-Recovery").start()
+        }
+
         private const val CHANNEL = "nnbbot_capture"
         private const val NOTIFICATION_ID = 401
         private const val FRAME_INTERVAL_MS = 1_800L

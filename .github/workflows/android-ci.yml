@@ -80,21 +80,24 @@ jobs:
           ANDROID_SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
         run: |
           test -n "$ANDROID_SIGNING_BUNDLE" || { echo "::error::Repository secret ANDROID_SIGNING_BUNDLE is missing."; exit 1; }
-          printf '%s' "$ANDROID_SIGNING_BUNDLE" > "$RUNNER_TEMP/android-signing-bundle.json"
           python3 - <<'PY'
           import base64
           import json
           import os
           from pathlib import Path
 
-          bundle_path = Path(os.environ["RUNNER_TEMP"]) / "android-signing-bundle.json"
-          bundle = json.loads(bundle_path.read_text())
+          bundle = json.loads(os.environ["ANDROID_SIGNING_BUNDLE"])
           required = ["keystoreBase64", "storePassword", "keyPassword", "keyAlias", "storeType"]
           missing = [key for key in required if not bundle.get(key)]
           if missing:
               raise SystemExit("Signing bundle is missing required fields: " + ", ".join(missing))
+          if bundle["storeType"].upper() != "PKCS12":
+              raise SystemExit("Unexpected keystore type; expected PKCS12.")
+          for field in ["storePassword", "keyPassword", "keyAlias", "storeType"]:
+              if any(char in str(bundle[field]) for char in ["\\r", "\\n", "\\0"]):
+                  raise SystemExit("Signing bundle field contains an unsupported line break or NUL: " + field)
 
-          keystore_path = Path(os.environ["RUNNER_TEMP"]) / "nnbbot-release.jks"
+          keystore_path = Path(os.environ["RUNNER_TEMP"]) / "nnbbot-release.p12"
           keystore_path.write_bytes(base64.b64decode(bundle["keystoreBase64"], validate=True))
           keystore_path.chmod(0o600)
 
@@ -109,7 +112,6 @@ jobs:
               for key, value in values.items():
                   print(f"::add-mask::{value}", flush=True)
                   env_file.write(f"{key}={value}\n")
-          bundle_path.unlink()
           PY
 
       - name: Assemble permanently signed release APK
@@ -228,7 +230,7 @@ jobs:
 
       - name: Remove signing key from runner
         if: always()
-        run: rm -f "$RUNNER_TEMP/nnbbot-release.jks" "$RUNNER_TEMP/android-signing-bundle.json"
+        run: rm -f "$RUNNER_TEMP/nnbbot-release.p12" "$RUNNER_TEMP/android-signing-bundle.json"
 
       - name: Prepare release APK
         run: cp app/build/outputs/apk/release/app-release.apk NNBBot.apk

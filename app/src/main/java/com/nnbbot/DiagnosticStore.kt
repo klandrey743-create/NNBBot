@@ -47,15 +47,22 @@ object DiagnosticStore {
 
     @Synchronized fun event(type: String, data: Map<String, Any?> = emptyMap()) {
         if (!initialized || frozenForExport) return
-        val dir = directory ?: File(app.filesDir, "diagnostics/bootstrap").apply { mkdirs() }
-        dir.mkdirs()
-        val number = sequence.incrementAndGet()
-        val json = JSONObject().put("schema_version", 1)
-            .put("event_id", "evt-$number").put("sequence_no", number)
-            .put("timestamp_utc", utcNow())
-            .put("elapsed_ms", if (startElapsed == 0L) 0 else SystemClock.elapsedRealtime() - startElapsed)
-            .put("module", "NNBBot").put("event_type", type).put("data", JSONObject(data))
-        FileOutputStream(File(dir, "events.jsonl"), true).bufferedWriter().use { writer -> writer.append(json.toString()); writer.newLine() }
+        try {
+            val dir = directory ?: File(app.filesDir, "diagnostics/bootstrap").apply { mkdirs() }
+            dir.mkdirs()
+            val number = sequence.incrementAndGet()
+            val json = JSONObject().put("schema_version", 1)
+                .put("event_id", "evt-$number").put("sequence_no", number)
+                .put("timestamp_utc", utcNow())
+                .put("elapsed_ms", if (startElapsed == 0L) 0 else SystemClock.elapsedRealtime() - startElapsed)
+                .put("module", "NNBBot").put("event_type", type).put("data", JSONObject(data))
+            FileOutputStream(File(dir, "events.jsonl"), true).bufferedWriter().use { writer ->
+                writer.append(json.toString())
+                writer.newLine()
+            }
+        } catch (_: Exception) {
+            // Diagnostic logging must never terminate the capture/analysis worker.
+        }
     }
 
     @Synchronized fun recordFrame(bitmap: Bitmap, elapsed: Long): File? {

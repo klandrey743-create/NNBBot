@@ -60,6 +60,13 @@ object MinimapAnalyzer {
 
             val structural = measureStructure(region, width, height)
             val presence = MinimapPresenceClassifier.classify(structural)
+            val displayModeEvidence = MinimapDisplayModeClassifier.observe(
+                width,
+                height,
+                if (presence.presence == MinimapPresence.PRESENT &&
+                    presence.confidence >= MinimapPresenceClassifier.MIN_ACCEPT_CONFIDENCE
+                ) structural else null
+            )
             val common = mapOf(
                 "roi" to listOf(x, y, width, height),
                 "roi_normalized" to listOf(ROI_LEFT, ROI_TOP, ROI_RIGHT, ROI_BOTTOM),
@@ -72,6 +79,13 @@ object MinimapAnalyzer {
                 "map_presence" to presence.presence.name,
                 "map_presence_confidence" to presence.confidence,
                 "map_presence_reason" to presence.reason,
+                "display_mode_evidence" to mapOf(
+                    "status" to displayModeEvidence.status.name,
+                    "reason" to displayModeEvidence.reason,
+                    "evidence_available" to displayModeEvidence.evidenceAvailable,
+                    "max_feature_delta" to displayModeEvidence.maxFeatureDelta,
+                    "scope" to displayModeEvidence.scope
+                ),
                 "map_structure" to mapOf(
                     "compass_gold_fraction" to structural?.compassGoldFraction,
                     "left_rail_gold_fraction" to structural?.leftRailGoldFraction,
@@ -110,6 +124,9 @@ object MinimapAnalyzer {
                 Core.inRange(contentRegion, Scalar(18.0, 90.0, 100.0), Scalar(38.0, 255.0, 255.0), yellow)
                 val area = (contentWidth * contentHeight).toDouble().coerceAtLeast(1.0)
                 val geometry = MinimapGeometryExtractor.extract(contentRegion)
+                val viewportContentEvidence = MinimapViewportContentClassifier.observe(
+                    geometry["explored_mask_rows"] as? List<String>
+                )
                 val geometryOverlapAudit = MinimapGeometryOverlapDiagnostic.observe(
                     sourceFrameName,
                     geometry["status"] as? String,
@@ -117,6 +134,11 @@ object MinimapAnalyzer {
                 )
                 Core.extractChannel(contentRegion, registrationGray, 2)
                 val registration = MinimapPairwiseRegistrar.observe(registrationGray, sourceFrameName)
+                val viewportMotionEvidence = MinimapViewportMotionClassifier.classify(
+                    registration,
+                    registrationGray.cols(),
+                    registrationGray.rows()
+                )
                 return common + mapOf(
                     "status" to "features_extracted",
                     "content_roi_in_minimap_crop" to contentBounds,
@@ -128,6 +150,28 @@ object MinimapAnalyzer {
                     "cyan_components" to components(cyan),
                     "yellow_components" to components(yellow),
                     "registration" to registration,
+                    "viewport_motion_evidence" to mapOf(
+                        "status" to viewportMotionEvidence.status.name,
+                        "reason" to viewportMotionEvidence.reason,
+                        "evidence_available" to viewportMotionEvidence.evidenceAvailable,
+                        "scale" to viewportMotionEvidence.scale,
+                        "translation_fraction" to viewportMotionEvidence.translationFraction,
+                        "rotation_degrees" to viewportMotionEvidence.rotationDegrees,
+                        "inlier_count" to viewportMotionEvidence.inlierCount,
+                        "inlier_ratio" to viewportMotionEvidence.inlierRatio,
+                        "reprojection_error_px" to viewportMotionEvidence.reprojectionErrorPx,
+                        "scope" to viewportMotionEvidence.scope
+                    ),
+                    "viewport_content_evidence" to mapOf(
+                        "status" to viewportContentEvidence.status.name,
+                        "reason" to viewportContentEvidence.reason,
+                        "evidence_available" to viewportContentEvidence.evidenceAvailable,
+                        "intersection_over_union" to viewportContentEvidence.intersectionOverUnion,
+                        "centroid_shift" to viewportContentEvidence.centroidShift,
+                        "width_scale" to viewportContentEvidence.widthScale,
+                        "height_scale" to viewportContentEvidence.heightScale,
+                        "scope" to viewportContentEvidence.scope
+                    ),
                     "geometry_overlap_audit" to geometryOverlapAudit,
                     "geometry" to geometry,
                     "semantic_result" to (geometry["semantic_result"] ?: "UNVERIFIED")
@@ -152,6 +196,8 @@ object MinimapAnalyzer {
     private fun resetTemporalRegistrationState() {
         try {
             MinimapPairwiseRegistrar.reset()
+            MinimapDisplayModeClassifier.reset()
+            MinimapViewportContentClassifier.reset()
         } finally {
             MinimapGeometryOverlapDiagnostic.reset()
         }

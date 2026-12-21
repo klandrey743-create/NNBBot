@@ -26,7 +26,7 @@ The bundle contains the private signing key and its passwords. Keep an offline b
 
 The APK currently published was signed using a temporary GitHub runner debug key. Its private key was not retained, so Android cannot accept the new permanent signature as an in-place update.
 
-Export any diagnostic data that should be kept. Then uninstall the old app once and install the first signed Release APK. Its application ID remains com.nbbot.debug. Every later release can install over that copy without uninstalling.
+Before uninstalling, upload every diagnostic session you need to keep to the private diagnostics repository and verify that the upload completed. Android uninstall removes the app's local files and its Android Keystore encryption key; the locally stored GitHub upload token therefore cannot be recovered and must be configured again after reinstall. Then uninstall the old app once and install the first signed Release APK. Its application ID remains com.nbbot.debug. Every later release can install over that copy without uninstalling.
 
 ## How in-app updates work
 

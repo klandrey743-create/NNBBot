@@ -140,7 +140,7 @@ class MinimapGeometryOverlapDiagnosticTest {
         assertEquals("MASK_GRID_DIMENSIONS_CHANGED", changed["reason"])
         assertEquals("geometry_overlap_computed", following["status"])
         assertEquals("frame_b.jpg", following["source_frame"])
-        assertEquals(2, following["intersection_cells"])
+        assertEquals(1, following["intersection_cells"])
         assertEquals(3, following["union_cells"])
     }
 

@@ -49,16 +49,23 @@ object MinimapViewportMotionClassifier {
         val tx = (registration["translation_x_px"] as? Number)?.toDouble()
         val ty = (registration["translation_y_px"] as? Number)?.toDouble()
         val rotation = (registration["rotation_degrees"] as? Number)?.toDouble()
-        if (listOf(ratio, error, scale, tx, ty, rotation).any { it == null || !it.isFinite() } || inliers == null) {
-            return unknown("TRANSFORM_METRICS_UNAVAILABLE")
+        val ratioValue = ratio ?: return unknown("TRANSFORM_METRICS_UNAVAILABLE")
+        val errorValue = error ?: return unknown("TRANSFORM_METRICS_UNAVAILABLE")
+        val scaleValue = scale ?: return unknown("TRANSFORM_METRICS_UNAVAILABLE")
+        val txValue = tx ?: return unknown("TRANSFORM_METRICS_UNAVAILABLE")
+        val tyValue = ty ?: return unknown("TRANSFORM_METRICS_UNAVAILABLE")
+        val rotationValue = rotation ?: return unknown("TRANSFORM_METRICS_UNAVAILABLE")
+        if (listOf(ratioValue, errorValue, scaleValue, txValue, tyValue, rotationValue).any { !it.isFinite() }) {
+            return unknown("TRANSFORM_METRICS_NON_FINITE")
         }
-        if (inliers < MIN_INLIERS || ratio!! < MIN_INLIER_RATIO || error!! > MAX_REPROJECTION_ERROR ||
-            scale!! <= 0.0
+        if (inliers == null) return unknown("TRANSFORM_METRICS_UNAVAILABLE")
+        if (inliers < MIN_INLIERS || ratioValue < MIN_INLIER_RATIO || errorValue > MAX_REPROJECTION_ERROR ||
+            scaleValue <= 0.0
         ) return unknown("INSUFFICIENT_FEATURE_REGISTRATION_QUALITY")
 
-        val translation = hypot(tx!! / width, ty!! / height)
-        val scaleDelta = abs(scale - 1.0)
-        val rotationDelta = abs(rotation!!)
+        val translation = hypot(txValue / width, tyValue / height)
+        val scaleDelta = abs(scaleValue - 1.0)
+        val rotationDelta = abs(rotationValue)
         val zoom = scaleDelta >= ZOOM_SCALE_DELTA
         val pan = translation >= PAN_TRANSLATION_FRACTION
         val rotated = rotationDelta >= ROTATION_CHANGE_DEGREES
@@ -83,12 +90,12 @@ object MinimapViewportMotionClassifier {
                 MinimapViewportMotionStatus.UNKNOWN -> "TRANSFORM_CHANGE_IN_AMBIGUOUS_RANGE"
             },
             evidenceAvailable = status != MinimapViewportMotionStatus.UNKNOWN,
-            scale = scale,
+            scale = scaleValue,
             translationFraction = translation,
-            rotationDegrees = rotation,
+            rotationDegrees = rotationValue,
             inlierCount = inliers,
-            inlierRatio = ratio,
-            reprojectionErrorPx = error
+            inlierRatio = ratioValue,
+            reprojectionErrorPx = errorValue
         )
     }
 

@@ -1,7 +1,7 @@
 # Android device validation checklist
 
 Status: prepared for manual validation; **not yet executed**.
-Target: reviewed `main` commit containing the approved signed Release APK. Current audit PR #25 head is `8a113a722c764951586570f693d32737d9754d0e` and must pass CI/merge before a release build.
+Target: reviewed `main` commit containing the approved signed Release APK. Current audit PR #25 must pass its latest CI and be merged before a release build; use the exact head SHA shown in the PR when recording test evidence.
 Mode: OBSERVE-only. Do not enable taps, movement, navigation, or map fusion.
 
 ## 0. Preconditions and safety

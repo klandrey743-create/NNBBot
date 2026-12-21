@@ -658,7 +658,8 @@ class CaptureService : Service() {
             val sessionDirectory = persistedPath?.let { java.io.File(it) }
             val exportIncomplete = sessionDirectory?.isDirectory == true &&
                 (!java.io.File(sessionDirectory, "report.json").isFile ||
-                    !java.io.File(sessionDirectory, "manifest.json").isFile)
+                    !java.io.File(sessionDirectory, "manifest.json").isFile ||
+                    !java.io.File(sessionDirectory, "events.jsonl").isFile)
             val wasInProgress = prefs.getBoolean("capture_active", false) ||
                 state == SESSION_STATE_RECORDING || state == SESSION_STATE_FINALIZING ||
                 (state == SESSION_STATE_FAILED && exportIncomplete)

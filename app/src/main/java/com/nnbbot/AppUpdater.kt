@@ -32,6 +32,7 @@ object AppUpdater {
     private const val APK_ASSET = "NNBBot.apk"
     private const val MANIFEST_ASSET = "NNBBot-update.json"
     private const val MAX_APK_BYTES = 120L * 1024L * 1024L
+    private const val MAX_RELEASE_RESPONSE_BYTES = 1024L * 1024L
     private const val MAX_MANIFEST_BYTES = 64L * 1024L
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -42,7 +43,7 @@ object AppUpdater {
 
     @Throws(IOException::class, SecurityException::class)
     fun checkAndDownload(context: Activity): PreparedAppUpdate? {
-        val release = JSONObject(requestText(API_URL, MAX_MANIFEST_BYTES))
+        val release = JSONObject(requestText(API_URL, MAX_RELEASE_RESPONSE_BYTES))
         if (release.optBoolean("draft", true) || release.optBoolean("prerelease", true)) {
             throw IOException("Последний релиз GitHub ещё не опубликован.")
         }
@@ -78,7 +79,7 @@ object AppUpdater {
         val installedVersion = installedVersionCode(context.packageManager, context.packageName)
         if (newVersionCode <= installedVersion) return null
 
-        val apkUrl = assetUrls[APK_ASSET]
+        val apkUrl = assetUrls[assetName]
             ?: throw IOException("В релизе отсутствует APK.")
         val updateDirectory = File(context.cacheDir, "updates").apply { mkdirs() }
         val finalApk = File(updateDirectory, "NNBBot-$newVersionCode.apk")

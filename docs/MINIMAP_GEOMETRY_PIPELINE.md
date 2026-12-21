@@ -54,6 +54,33 @@ DiagnosticExporter now writes registration_audit.json for each exported session.
 
 Each confirmed frame now carries its source filename into the pairwise registrar. The registrar records the exact previous/target frame names and a deterministic sample of up to 200 Lowe-ratio matches, including the RANSAC inlier flag and descriptor distance. DiagnosticVisualizer writes `frames/bot_map/pairwise_audit_<target-frame>.jpg`: source and target minimap crops side by side, green lines for RANSAC inliers and red lines for ratio-test matches rejected as RANSAC outliers. Coordinates are relative to the inner content viewport and are offset into the saved crops only for drawing. The artifact is diagnostic evidence, not a corrected/warped image. Older sessions without pairwise correspondence records cannot be retroactively rendered and require a new capture.
 
+## Independent geometry-overlap diagnostic
+
+`MinimapGeometryOverlapDiagnostic` compares the 48×48 `explored_mask_rows` from consecutive confirmed geometry frames. It is deliberately independent of the ORB result: a low ORB match count does not suppress these metrics.
+
+It reports:
+- source/target candidate-cell counts;
+- intersection, union and symmetric-difference counts;
+- IoU, smaller-mask containment, Dice coefficient and smaller/larger area ratio;
+- normalized centroid distance;
+- exact source/target frame names and grid dimensions.
+
+The comparison is a direct cell-for-cell comparison in `NORMALIZED_MINIMAP_VIEWPORT_GRID`. It does not estimate pan/zoom, compensate translation, warp masks, or classify a pair. There are no overlap thresholds and no accepted/rejected state. Low overlap may reflect pan/zoom or partial visibility; high overlap is not proof of same-level identity.
+
+Reference spot checks from the 18.12.2026 video, using the app's same contour-fill and 48×48 thresholding pipeline:
+
+| Pair | Source / target cells | Intersection / union | IoU | Smaller-mask containment |
+|---|---:|---:|---:|---:|
+| 81.0 → 82.8 s | 491 / 506 | 491 / 506 | 0.97036 | 1.00000 |
+| 82.8 → 84.6 s | 506 / 550 | 249 / 807 | 0.30855 | 0.49209 |
+| 84.6 → 86.4 s | 550 / 696 | 471 / 775 | 0.60774 | 0.85636 |
+
+These are visual spot checks from one recording, not independently adjudicated ground truth or calibrated thresholds. The last pair illustrates why the overlap metric should remain descriptive: a likely partial-visibility case can retain considerable mask containment while ORB has too few features to estimate a transform.
+
+Temporal state resets on a missing/invalid/empty geometry mask, ABSENT/UNKNOWN minimap, OpenCV/analysis error, capture start, pause/resume and release. A grid-size change reanchors instead of comparing incompatible masks. An ORB pair rejection alone does not reset this independent geometry sequence.
+
+The audit is stored as `geometry_overlap_audit` in per-frame details JSON (schema version 7) and retained for each frame in `registration_audit.json`. It does not modify `ExplorationMap`, `MinimapRegistrationQualityGate`, anchor-chain decisions, or world-map merge flags. `world_map_ready=false` and `world_map_merge_allowed=false` remain unchanged.
+
 ## Next engineering milestones
 
 1. Validate the candidate mask visually on the existing recording and independent sessions; quantify overfill, underfill and frame-to-frame mask variation before tuning HSV/density thresholds.

@@ -60,6 +60,13 @@ object MinimapAnalyzer {
 
             val structural = measureStructure(region, width, height)
             val presence = MinimapPresenceClassifier.classify(structural)
+            val displayModeEvidence = MinimapDisplayModeClassifier.observe(
+                width,
+                height,
+                if (presence.presence == MinimapPresence.PRESENT &&
+                    presence.confidence >= MinimapPresenceClassifier.MIN_ACCEPT_CONFIDENCE
+                ) structural else null
+            )
             val common = mapOf(
                 "roi" to listOf(x, y, width, height),
                 "roi_normalized" to listOf(ROI_LEFT, ROI_TOP, ROI_RIGHT, ROI_BOTTOM),
@@ -72,6 +79,13 @@ object MinimapAnalyzer {
                 "map_presence" to presence.presence.name,
                 "map_presence_confidence" to presence.confidence,
                 "map_presence_reason" to presence.reason,
+                "display_mode_evidence" to mapOf(
+                    "status" to displayModeEvidence.status.name,
+                    "reason" to displayModeEvidence.reason,
+                    "evidence_available" to displayModeEvidence.evidenceAvailable,
+                    "max_feature_delta" to displayModeEvidence.maxFeatureDelta,
+                    "scope" to displayModeEvidence.scope
+                ),
                 "map_structure" to mapOf(
                     "compass_gold_fraction" to structural?.compassGoldFraction,
                     "left_rail_gold_fraction" to structural?.leftRailGoldFraction,
@@ -152,6 +166,7 @@ object MinimapAnalyzer {
     private fun resetTemporalRegistrationState() {
         try {
             MinimapPairwiseRegistrar.reset()
+            MinimapDisplayModeClassifier.reset()
         } finally {
             MinimapGeometryOverlapDiagnostic.reset()
         }

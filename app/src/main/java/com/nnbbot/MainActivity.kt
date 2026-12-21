@@ -150,6 +150,7 @@ class MainActivity : Activity() {
                 refresh()
             }
         })
+        body.addView(button("Сканировать папку игры и отправить каталог") { scanAndUploadGameFolder() })
         body.addView(button("Проверить подключение") {
             Thread {
                 val message = GitHubUploader.testConnection(this)
@@ -313,5 +314,6 @@ class MainActivity : Activity() {
     companion object {
         const val ACTION_START_CAPTURE = "com.nnbbot.action.START_CAPTURE"
         private const val PROJECTION_REQUEST = 42
+        private const val FOLDER_REQUEST = 43
     }
 }

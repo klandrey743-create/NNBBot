@@ -5,7 +5,7 @@
 **Последний проверенный HEAD `main`:** `c3dfa6698bbbec08efd16dee90c145d728300338` (после PR #24)  
 **Последний merged PR:** [#24 — release-readiness documentation](https://github.com/klandrey743-create/NNBBot/pull/24)  
 **Активный PR аудита:** [#25](https://github.com/klandrey743-create/NNBBot/pull/25), ветка `chore/verify-existing-signing-key-2026-12-21`  
-**Текущий PR head:** `8a113a722c764951586570f693d32737d9754d0e` (CI run #361 выполняется)  
+**Статус PR #25:** расширенный пакет проходит отдельный CI; актуальный run и head см. в самом PR  
 **Режим приложения:** OBSERVE-only
 
 > Сведения о main относятся к указанному HEAD. Изменения PR #25 перечислены отдельно и не считаются частью main до merge. Успешный CI подтверждает сборку, unit tests и lint, но не подтверждает корректность распознавания на реальном устройстве.

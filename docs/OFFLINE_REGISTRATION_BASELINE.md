@@ -34,7 +34,20 @@ The experiment compared sequential registration composition against an independe
 
 - In the stable segment, direct anchor estimates were available for eight subsequent samples.
 - RMS disagreement between composed and direct transforms was approximately 0.02–0.38 px across those comparisons.
-- Maximum observed disagreement remained below 0.6 px.
+- A repeatable pass over samples at 1.8-second intervals produced the following direct-anchor evidence. RMS is the root-mean-square Euclidean difference between direct and composed transforms evaluated on a 6 × 5 grid of points inside the content crop.
+
+| Target time | Direct matches | Direct RANSAC inliers | RMS disagreement |
+|---:|---:|---:|---:|
+| 46.8 s | 469 | 469 | 0.000 px |
+| 48.6 s | 360 | 360 | 0.017 px |
+| 50.4 s | 472 | 471 | 0.017 px |
+| 52.2 s | 145 | 143 | 0.089 px |
+| 54.0 s | 41 | 40 | 0.114 px |
+| 55.8 s | 75 | 72 | 0.187 px |
+| 57.6 s | 65 | 63 | 0.137 px |
+| 59.4 s | 82 | 79 | 0.309 px |
+| 61.2 s | 24 | 24 | unavailable (below 25-inlier minimum) |
+
 - At 61.2 s, the direct estimate had 24 inliers, below the configured minimum of 25; the comparison was correctly treated as unavailable rather than accepted.
 - This is useful evidence that the tested transform direction and composition convention agree on this particular stable segment.
 

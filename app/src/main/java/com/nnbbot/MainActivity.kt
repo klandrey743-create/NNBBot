@@ -31,9 +31,10 @@ class MainActivity : Activity() {
         if (requestCode == FOLDER_REQUEST) {
             if (resultCode == RESULT_OK && data?.data != null) {
                 val tree = data.data!!
-                val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                val readFlags = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
                 try {
-                    contentResolver.takePersistableUriPermission(tree, flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    require(readFlags != 0) { "Android не выдал разрешение на чтение выбранной папки." }
+                    contentResolver.takePersistableUriPermission(tree, readFlags)
                     getSharedPreferences("game_inventory", MODE_PRIVATE).edit()
                         .putString("tree_uri", tree.toString()).apply()
                     status.text = "Папка выбрана. Нажми кнопку сканирования ещё раз."

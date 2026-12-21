@@ -461,7 +461,8 @@ class CaptureService : Service() {
         val coverage = if (expectedFrames > 0L) (saved.toDouble() / expectedFrames.toDouble()).coerceAtMost(1.0) else 0.0
         val systemStopped = reason == "media_projection_stopped_by_system" || reason == "virtual_display_stopped_by_system"
         val complete = saved > 0L && saved >= minimumExpectedFrames &&
-            !summary.stalled && stallsDetected.get() == 0L && !systemStopped && captureThreadDrained
+            analyzed >= minimumExpectedFrames && !summary.stalled &&
+            stallsDetected.get() == 0L && !systemStopped && captureThreadDrained
 
         getSharedPreferences("runtime", MODE_PRIVATE).edit()
             .putBoolean("capture_active", false).putBoolean("capture_paused", false)

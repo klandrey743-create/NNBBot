@@ -246,7 +246,10 @@ jobs:
               headers={"User-Agent": "NNBBot-release-compatibility-check"},
           )
           with urllib.request.urlopen(manifest_request, timeout=30) as response:
-              previous_manifest = json.loads(response.read())
+              manifest_bytes = response.read(64 * 1024 + 1)
+          if len(manifest_bytes) > 64 * 1024:
+              raise SystemExit("Latest update manifest exceeds the supported 64 KiB size.")
+          previous_manifest = json.loads(manifest_bytes)
 
           if type(previous_manifest.get("schemaVersion")) is not int or previous_manifest["schemaVersion"] != 1:
               raise SystemExit("Latest update manifest schemaVersion is not supported.")

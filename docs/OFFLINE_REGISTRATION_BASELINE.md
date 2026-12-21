@@ -87,3 +87,47 @@ Before enabling any accepted production registration, assemble a labeled set wit
 8. Low-texture, blurred, partially occluded, and corrupted frames.
 
 For each pair, retain the source frames, crop coordinates, expected relation, independently labeled mode identity, and adjudicated inlier correspondences. Report false-accept and false-reject rates as well as transform residuals. A good RANSAC score alone is not an acceptance criterion.
+
+
+## Additional false-accept probe — same recording, 2026-12-21
+
+This follow-up uses the same uploaded recording but asks a different question: can a visually different minimap layout still produce a strong ORB/RANSAC transform?
+
+### Sampling and presence observations
+
+- The video was sampled at 1.0-second intervals: 99 frames.
+- A Python OpenCV 4.13.0 reproduction of the committed ROI and presence thresholds classified 59 samples as PRESENT, 33 as ABSENT, and 7 as UNKNOWN.
+- Manually inspected examples: combat frames at 34 s and 42 s were UNKNOWN; a large left-side decorative overlay at 75 s was UNKNOWN; a combat frame at 87 s was ABSENT. These are useful spot checks, not an independently labeled benchmark or a measured false-positive rate.
+- A second sequence used the app's 1.8-second capture interval and retained only consecutive samples that the reproduced presence classifier called PRESENT. It yielded 23 adjacent pairs.
+
+### Important observation: a visually different layout passes the numeric gate
+
+The pair at 81.0 s → 82.8 s is visually different: the first crop shows a multi-room/corridor layout, while the second shows a distinct large room layout. The video alone does not provide an authoritative level identifier, so this is recorded as a **visually distinct layout / likely transition**, not a ground-truth level label.
+
+The ORB/RANSAC reproduction nevertheless produced:
+
+| Metric | 81.0 s → 82.8 s |
+|---|---:|
+| Keypoints (source / target) | 388 / 418 |
+| Ratio-test matches | 133 |
+| Mutual-best matches | 103 |
+| RANSAC inliers | 103 |
+| Inlier ratio | 1.000 |
+| Median reprojection error | 0.0475 px |
+| Scale | 1.00047 |
+| Rotation | 0.0282° |
+| Translation | -0.0965 / -0.0226 px |
+| Inlier grid coverage | 9 cells, 3 columns, 4 rows |
+| Numeric quality-gate result, ignoring display-mode evidence | PASS |
+
+For comparison, the visually stable pair 80.0 s → 81.0 s had 293 inliers, 0.0121 px median error, and mean absolute pixel difference 1.39/255. The visually different 81.0 s → 82.8 s pair had mean absolute pixel difference 12.48/255, yet still passed every numeric registration threshold. The inlier visualization shows that a repeated room-like pattern can provide a coherent local fit even when the broader minimap layout changes.
+
+Across the 23 adjacent PRESENT pairs, 18 passed the numeric thresholds when the mandatory independent display-mode evidence check was deliberately omitted. This is not a production acceptance result: the Python reproduction uses OpenCV 4.13.0, while the Android app declares OpenCV 4.14.0, and no Kotlin/Android runtime was executed.
+
+### Engineering consequence
+
+The current production code correctly remains fail-closed: `MinimapPairwiseRegistrar` sets `displayModeEvidenceAvailable=false`, so the quality gate rejects these pairs as `DISPLAY_MODE_UNVERIFIED`. Do **not** enable that flag merely by adding a screen-mode classifier. This recording demonstrates that mode identity alone may not establish that two minimap crops refer to the same map region.
+
+Before any future production registration can be accepted, the design needs an additional independent content-consistency signal and a regression case for 81.0 s → 82.8 s. Candidate approaches include geometry-aware feature masks and aligned crop consistency checks, but their thresholds and failure behavior must be designed and tested against stable, pan/zoom, overlay, and different-layout examples. Do not choose thresholds from this one recording.
+
+The current fail-closed behavior is unchanged. No source code, registration thresholds, map-fusion rules, or device claims were changed by this experiment.

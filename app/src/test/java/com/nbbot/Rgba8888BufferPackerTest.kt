@@ -46,6 +46,16 @@ class Rgba8888BufferPackerTest {
         )
     }
 
+    @Test fun rejectsPackedOutputSizeOverflow() {
+        val source = ByteBuffer.allocate(0)
+
+        assertNull(
+            Rgba8888BufferPacker.pack(
+                source, width = 1, height = Int.MAX_VALUE, rowStride = 4, pixelStride = 4
+            )
+        )
+    }
+
     @Test fun rejectsInvalidDimensionsAndStrides() {
         val source = ByteBuffer.wrap(ByteArray(64))
 

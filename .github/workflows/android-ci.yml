@@ -10,6 +10,11 @@ on:
         required: true
         type: boolean
         default: false
+      publish_release:
+        description: 'Publish the verified APK to GitHub Releases. Leave false to create a signed device-test artifact only.'
+        required: true
+        type: boolean
+        default: false
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -272,11 +277,49 @@ jobs:
       - name: Upload signed release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NNBBot-signed-release-apk
+          name: NNBBot-signed-release-candidate
           path: |
             NNBBot.apk
             NNBBot-update.json
           retention-days: 14
+
+  publish-release:
+    # A signed candidate is not a release. Publication requires an explicit
+    # workflow_dispatch input and a successful candidate build on main.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_release == true
+    name: Publish approved signed APK
+    needs: build-apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified signed candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: NNBBot-signed-release-candidate
+          path: release
+
+      - name: Recheck candidate artifact before publication
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+
+          apk = Path("release/NNBBot.apk")
+          manifest_path = Path("release/NNBBot-update.json")
+          if not apk.is_file() or not manifest_path.is_file():
+              raise SystemExit("Signed candidate artifact is incomplete.")
+          manifest = json.loads(manifest_path.read_text())
+          if manifest.get("packageName") != "com.nbbot.debug":
+              raise SystemExit("Candidate manifest packageName is invalid.")
+          if manifest.get("apkAsset") != "NNBBot.apk":
+              raise SystemExit("Candidate manifest apkAsset is invalid.")
+          if manifest.get("tagName") != "build-${{ github.run_number }}-${{ github.run_attempt }}":
+              raise SystemExit("Candidate manifest tagName does not match this workflow run.")
+          if hashlib.sha256(apk.read_bytes()).hexdigest() != manifest.get("sha256"):
+              raise SystemExit("Candidate APK SHA-256 does not match its manifest.")
+          PY
 
       - name: Publish APK and update manifest to GitHub Releases
         uses: softprops/action-gh-release@v2
@@ -285,8 +328,8 @@ jobs:
           name: NNBBot build ${{ github.run_number }}.${{ github.run_attempt }}
           target_commitish: ${{ github.sha }}
           files: |
-            NNBBot.apk
-            NNBBot-update.json
+            release/NNBBot.apk
+            release/NNBBot-update.json
           generate_release_notes: true
           make_latest: true
           fail_on_unmatched_files: true

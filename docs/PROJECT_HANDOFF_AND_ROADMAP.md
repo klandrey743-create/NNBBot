@@ -17,7 +17,7 @@
 - Исторический release `build-222-1` подписан постоянным ключом; signer SHA-256 зафиксирован в `PERMANENT_SIGNING_AND_IN_APP_UPDATES.md`. Не создавать новый ключ и не выполнять миграцию без доказанного mismatch.
 - Текущий GitHub secret ещё не сопоставлен с опубликованным APK: вручную запустить verifier на `main` после успешного main CI.
 - Реального device validation после PR #21–#25 пока нет. Это остаётся отдельным обязательным этапом.
-- Дополнительная офлайн-проверка записи 18.12.2026 показала положительную пару 81.0→82.8 s (103/103 RANSAC inliers, gold-outline IoU 0.973) и отрицательную визуально отличающуюся пару 82.8→84.6 s (1 mutual match, gold-outline IoU 0.249; transform не оценён). Это полезные spot checks, но не размеченный benchmark. Подробности — в `OFFLINE_REGISTRATION_BASELINE.md`.
+- Дополнительная офлайн-проверка записи 18.12.2026 показала положительную пару 81.0→82.8 s (103/103 RANSAC inliers, candidate-mask IoU 0.970), визуально отличающийся layout 82.8→84.6 s, отклонённый ORB (1 mutual match), и возможный false-reject-кандидат 84.6→86.4 s (2 mutual matches при candidate-mask containment 0.856). Это spot checks, не размеченный benchmark. Подробности — в `OFFLINE_REGISTRATION_BASELINE.md`.
 - Map summary schema 2 — только геометрические кандидаты одного viewport: `candidate_cells`, `visible_cells`, `U/E/V`; `occupied_cells` удалён, `world_map_ready=false`, `world_map_merge_allowed=false`.
 - OBSERVE-only усилен удалением AccessibilityService; CI проверяет отсутствие gesture dispatch API в `app/src/main`.
 
@@ -154,7 +154,7 @@ Minimap crop / content viewport
 | Граф проходимости / маршрут | Не реализованы |
 | Игровое управление | Выключено |
 
-Офлайн-эксперименты на исторической записи от 18.12.2026 задокументированы в [`docs/OFFLINE_REGISTRATION_BASELINE.md`](OFFLINE_REGISTRATION_BASELINE.md). Они подтверждают согласованность композиции на одном стабильном сегменте, показывают устойчивость ORB к перемещению маркера/изменению яркости (81.0→82.8 s) и отказ на визуально отличающемся layout (82.8→84.6 s). Это spot checks, не размеченный benchmark; разные уровни и режимы по-прежнему требуют независимой разметки.
+Офлайн-эксперименты на исторической записи от 18.12.2026 задокументированы в [`docs/OFFLINE_REGISTRATION_BASELINE.md`](OFFLINE_REGISTRATION_BASELINE.md). Они подтверждают согласованность композиции на одном стабильном сегменте, показывают устойчивость ORB к маркеру/яркости (81.0→82.8 s), отказ на визуально отличающемся layout (82.8→84.6 s) и возможный low-texture/occlusion false reject (84.6→86.4 s). Это spot checks, не размеченный benchmark; разные уровни и режимы по-прежнему требуют независимой разметки.
 
 Последняя известная диагностическая сессия: `session-20261220-123118-4940`. Она создана до PR #20 и не проверяет исправления экспорта и жизненного цикла из PR #20. Старое видео от 18.12.2026 пригодно для офлайн-экспериментов, но не является проверкой новой версии на устройстве.
 

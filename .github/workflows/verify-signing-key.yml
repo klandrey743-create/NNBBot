@@ -97,10 +97,14 @@ jobs:
 
           def package_and_version(path):
               output = command([str(aapt), "dump", "badging", str(path)])
-              match = re.search(r"^package: name='([^']+)' versionCode='([0-9]+)'", output, re.MULTILINE)
+              match = re.search(
+                  r"^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']*)'",
+                  output,
+                  re.MULTILINE,
+              )
               if not match:
-                  raise SystemExit("Could not read package ID and versionCode from the published APK.")
-              return match.group(1), int(match.group(2))
+                  raise SystemExit("Could not read package ID, versionCode and versionName from the published APK.")
+              return match.group(1), int(match.group(2)), match.group(3)
 
           def apk_signer_digest(path):
               output = command([str(apksigner), "verify", "--verbose", "--print-certs", str(path)])
@@ -157,14 +161,18 @@ jobs:
 
           download(assets["NNBBot-update.json"], temp_manifest)
           manifest = json.loads(temp_manifest.read_text())
+          if type(manifest.get("schemaVersion")) is not int or manifest["schemaVersion"] != 1:
+              raise SystemExit("Latest update manifest schemaVersion is not supported.")
           if manifest.get("tagName") != release.get("tag_name"):
               raise SystemExit("Latest release tag and update manifest tagName do not match.")
           if manifest.get("apkAsset") != "NNBBot.apk":
               raise SystemExit("Update manifest apkAsset is not NNBBot.apk.")
           if manifest.get("packageName") != "com.nbbot.debug":
               raise SystemExit("Latest update manifest packageName is not com.nbbot.debug.")
-          if type(manifest.get("versionCode")) is not int or manifest["versionCode"] <= 0:
-              raise SystemExit("Latest update manifest versionCode must be a positive integer.")
+          if type(manifest.get("versionCode")) is not int or not (1 <= manifest["versionCode"] <= 2147483647):
+              raise SystemExit("Latest update manifest versionCode must be a positive Android integer.")
+          if not isinstance(manifest.get("versionName"), str) or not manifest["versionName"].strip():
+              raise SystemExit("Latest update manifest versionName is missing.")
           if not re.fullmatch(r"[0-9a-fA-F]{64}", str(manifest.get("sha256", ""))):
               raise SystemExit("Latest update manifest sha256 must be 64 hexadecimal characters.")
 
@@ -173,11 +181,13 @@ jobs:
           if apk_digest != str(manifest.get("sha256", "")).lower():
               raise SystemExit("Latest published APK SHA-256 does not match its update manifest.")
 
-          published_package, published_version = package_and_version(temp_apk)
+          published_package, published_version, published_version_name = package_and_version(temp_apk)
           if published_package != manifest["packageName"]:
               raise SystemExit("Latest published APK package ID does not match its update manifest.")
-          if published_version != manifest.get("versionCode"):
+          if published_version != manifest["versionCode"]:
               raise SystemExit("Latest published APK versionCode does not match its update manifest.")
+          if published_version_name != manifest["versionName"]:
+              raise SystemExit("Latest published APK versionName does not match its update manifest.")
 
           published_digest = apk_signer_digest(temp_apk)
           if stored_digest != published_digest:
@@ -188,7 +198,7 @@ jobs:
 
           print("PASS: current ANDROID_SIGNING_BUNDLE matches the latest published APK signer.")
           print("Published tag: " + release["tag_name"])
-          print("Package/versionCode: " + published_package + "/" + str(published_version))
+          print("Package/version: " + published_package + "/" + str(published_version) + "/" + published_version_name)
           print("Certificate SHA-256: " + published_digest)
           print("No new key was generated; no APK was built or published.")
           PY

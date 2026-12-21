@@ -1,0 +1,156 @@
+name: Verify existing Android release signing key
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-signing:
+    name: Compare stored signing key with latest published APK
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android build tools
+        run: sdkmanager "build-tools;36.0.0"
+
+      - name: Decode existing signing bundle (no key generation)
+        env:
+          ANDROID_SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
+        run: |
+          test -n "$ANDROID_SIGNING_BUNDLE" || { echo "::error::ANDROID_SIGNING_BUNDLE is missing."; exit 1; }
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          from pathlib import Path
+
+          bundle = json.loads(os.environ["ANDROID_SIGNING_BUNDLE"])
+          required = ["keystoreBase64", "storePassword", "keyPassword", "keyAlias", "storeType"]
+          missing = [key for key in required if not bundle.get(key)]
+          if missing:
+              raise SystemExit("Signing bundle is missing required fields: " + ", ".join(missing))
+          if bundle["storeType"].upper() != "PKCS12":
+              raise SystemExit("Unexpected keystore type; expected PKCS12.")
+
+          key_path = Path(os.environ["RUNNER_TEMP"]) / "nnbbot-existing-release.p12"
+          key_path.write_bytes(base64.b64decode(bundle["keystoreBase64"], validate=True))
+          key_path.chmod(0o600)
+
+          values = {
+              "NNBBOT_VERIFY_KEYSTORE": str(key_path),
+              "NNBBOT_VERIFY_STORE_PASSWORD": bundle["storePassword"],
+              "NNBBOT_VERIFY_KEY_PASSWORD": bundle["keyPassword"],
+              "NNBBOT_VERIFY_KEY_ALIAS": bundle["keyAlias"],
+              "NNBBOT_VERIFY_STORE_TYPE": bundle["storeType"],
+          }
+          with open(os.environ["GITHUB_ENV"], "a") as env_file:
+              for key, value in values.items():
+                  print(f"::add-mask::{value}", flush=True)
+                  env_file.write(f"{key}={value}\n")
+          PY
+
+      - name: Verify existing key matches latest published APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import urllib.request
+          from pathlib import Path
+
+          repo = "klandrey743-create/NNBBot"
+          temp_apk = Path(os.environ["RUNNER_TEMP"]) / "latest-published-NNBBot.apk"
+          build_tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0"
+          apksigner = build_tools / "apksigner"
+
+          def command(args, env=None):
+              return subprocess.run(args, check=True, capture_output=True, text=True, env=env).stdout
+
+          def sha256_from_apksigner(path):
+              output = command([str(apksigner), "verify", "--verbose", "--print-certs", str(path)])
+              match = re.search(r"certificate SHA-256 digest: ([0-9a-fA-F]{64})", output)
+              if not match:
+                  raise SystemExit("Could not read the published APK signing certificate SHA-256.")
+              return match.group(1).lower()
+
+          key_env = os.environ.copy()
+          key_env["NNBBOT_STORE_PASSWORD"] = os.environ["NNBBOT_VERIFY_STORE_PASSWORD"]
+          key_env["NNBBOT_KEY_PASSWORD"] = os.environ["NNBBOT_VERIFY_KEY_PASSWORD"]
+          key_output = command([
+              "keytool", "-list", "-v",
+              "-keystore", os.environ["NNBBOT_VERIFY_KEYSTORE"],
+              "-storetype", os.environ["NNBBOT_VERIFY_STORE_TYPE"],
+              "-storepass:env", "NNBBOT_STORE_PASSWORD",
+              "-alias", os.environ["NNBBOT_VERIFY_KEY_ALIAS"],
+          ], env=key_env)
+          if "Entry type: PrivateKeyEntry" not in key_output:
+              raise SystemExit("The configured alias is not a private-key entry.")
+
+          csr_path = Path(os.environ["RUNNER_TEMP"]) / "nnbbot-signing-key-check.csr"
+          command([
+              "keytool", "-certreq",
+              "-keystore", os.environ["NNBBOT_VERIFY_KEYSTORE"],
+              "-storetype", os.environ["NNBBOT_VERIFY_STORE_TYPE"],
+              "-storepass:env", "NNBBOT_STORE_PASSWORD",
+              "-keypass:env", "NNBBOT_KEY_PASSWORD",
+              "-alias", os.environ["NNBBOT_VERIFY_KEY_ALIAS"],
+              "-file", str(csr_path),
+          ], env=key_env)
+          csr_path.unlink(missing_ok=True)
+
+          key_match = re.search(r"SHA256:\s*([0-9A-Fa-f:]+)", key_output)
+          if not key_match:
+              raise SystemExit("Could not read the stored keystore certificate SHA-256.")
+          stored_digest = key_match.group(1).replace(":", "").lower()
+
+          request = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/releases/latest",
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "NNBBot-signing-key-verifier",
+              },
+          )
+          with urllib.request.urlopen(request, timeout=30) as response:
+              release = json.loads(response.read())
+          apk_asset = next((asset for asset in release.get("assets", []) if asset.get("name") == "NNBBot.apk"), None)
+          if not apk_asset:
+              raise SystemExit("Latest published release has no NNBBot.apk asset.")
+
+          download = urllib.request.Request(apk_asset["browser_download_url"], headers={"User-Agent": "NNBBot-signing-key-verifier"})
+          with urllib.request.urlopen(download, timeout=90) as response, temp_apk.open("wb") as output:
+              while chunk := response.read(1024 * 1024):
+                  output.write(chunk)
+
+          published_digest = sha256_from_apksigner(temp_apk)
+          if stored_digest != published_digest:
+              raise SystemExit(
+                  "Stored signing key does not match the latest published APK. "
+                  "No key was changed and no release was created. Stop before attempting an update."
+              )
+
+          print("PASS: the existing ANDROID_SIGNING_BUNDLE matches the latest published APK signer.")
+          print("Certificate SHA-256: " + published_digest)
+          print("No new key was generated; no APK was built or published.")
+          PY
+
+      - name: Remove temporary key material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/nnbbot-existing-release.p12" "$RUNNER_TEMP/latest-published-NNBBot.apk" "$RUNNER_TEMP/nnbbot-signing-key-check.csr"

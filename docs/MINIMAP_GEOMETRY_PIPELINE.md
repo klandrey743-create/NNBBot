@@ -79,7 +79,7 @@ These are visual spot checks from one recording, not independently adjudicated g
 
 Temporal state resets on a missing/invalid/empty geometry mask, ABSENT/UNKNOWN minimap, OpenCV/analysis error, capture start, pause/resume and release. A grid-size change reanchors instead of comparing incompatible masks. An ORB pair rejection alone does not reset this independent geometry sequence.
 
-The audit is stored as `geometry_overlap_audit` in per-frame details JSON (schema version 7) and retained for each frame in `registration_audit.json`. Implementation and documentation currently live on PR #27's feature branch; CI run #416 passed all configured quality checks on head `8eebc7718d6acca58bdb90dc3b41a2a1e5687457`. The change has not yet been merged into `main`. It does not modify `ExplorationMap`, `MinimapRegistrationQualityGate`, anchor-chain decisions, or world-map merge flags. `world_map_ready=false` and `world_map_merge_allowed=false` remain unchanged.
+The audit is stored as `geometry_overlap_audit` in per-frame details JSON (schema version 7) and retained for each frame in `registration_audit.json`. Implementation and documentation currently live on PR #27's feature branch; CI run #418 passed all configured quality checks on head `6783aad5380caf2b5bacc21bdd779773614c262e`. The change has not yet been merged into `main`. It does not modify `ExplorationMap`, `MinimapRegistrationQualityGate`, anchor-chain decisions, or world-map merge flags. `world_map_ready=false` and `world_map_merge_allowed=false` remain unchanged.
 
 ## Next engineering milestones
 

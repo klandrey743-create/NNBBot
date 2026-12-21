@@ -46,21 +46,18 @@ internal class MinimapAnchorChainState {
         directAnchorToCurrent: MinimapTransformChainAudit.Affine2x3? = null
     ): Map<String, Any?> {
         if (anchorFrame == null || lastFrame == null) {
-            return unavailable("CHAIN_NOT_INITIALIZED")
+            return reanchor(targetFrame, viewportWidth, viewportHeight, "CHAIN_NOT_INITIALIZED")
         }
         if (sourceFrame.isNullOrBlank() || targetFrame.isNullOrBlank() ||
             sourceFrame != lastFrame || sourceFrame == targetFrame
         ) {
-            reset()
-            return unavailable("DISCONTINUOUS_OR_INVALID_EDGE")
+            return reanchor(targetFrame, viewportWidth, viewportHeight, "DISCONTINUOUS_OR_INVALID_EDGE")
         }
         if (viewportWidth != width || viewportHeight != height) {
-            reset()
-            return unavailable("VIEWPORT_DIMENSIONS_CHANGED")
+            return reanchor(targetFrame, viewportWidth, viewportHeight, "VIEWPORT_DIMENSIONS_CHANGED")
         }
         if (!transformSourceToTarget.isFinite()) {
-            reset()
-            return unavailable("NON_FINITE_PAIRWISE_TRANSFORM")
+            return reanchor(targetFrame, viewportWidth, viewportHeight, "NON_FINITE_PAIRWISE_TRANSFORM")
         }
 
         anchorToLast = MinimapTransformChainAudit.compose(anchorToLast, transformSourceToTarget)
@@ -87,6 +84,27 @@ internal class MinimapAnchorChainState {
         return snapshot("chain_continues") + mapOf(
             "direct_comparison" to directComparison
         )
+    }
+
+    private fun reanchor(
+        frame: String?,
+        viewportWidth: Int,
+        viewportHeight: Int,
+        reason: String
+    ): Map<String, Any?> {
+        val initialized = begin(frame, viewportWidth, viewportHeight)
+        return if (initialized["status"] == "anchor_initialized") {
+            initialized + mapOf(
+                "status" to "chain_reanchored",
+                "reason" to reason,
+                "direct_comparison" to mapOf(
+                    "status" to "comparison_unavailable",
+                    "reason" to "CHAIN_REANCHORED_AFTER_DISCONTINUITY"
+                )
+            )
+        } else {
+            initialized + mapOf("reanchor_reason" to reason)
+        }
     }
 
     private fun snapshot(status: String): Map<String, Any?> = mapOf(

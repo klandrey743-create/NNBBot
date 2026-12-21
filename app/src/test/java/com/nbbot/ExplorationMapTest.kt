@@ -23,7 +23,12 @@ class ExplorationMapTest {
         assertEquals(4, map.observe(confirmedFrame(listOf("0011", "0011", "0000", "0000"))))
         val summary = map.summary()
         assertEquals(2, summary["observations"])
-        assertEquals(4, summary["occupied_cells"])
+        assertEquals(4, summary["candidate_cells"])
+        assertEquals(2, summary["schema_version"])
+        assertFalse(summary.containsKey("occupied_cells"))
+        assertFalse(summary["world_map_merge_allowed"] as Boolean)
+        assertEquals(false, summary["world_map_merge_allowed"])
+        assertEquals("GEOMETRY_CANDIDATE_NOT_VERIFIED_WALKABLE_OR_OCCUPIED", summary["semantic_result"])
         assertEquals(4, summary["candidate_cells"])
         assertEquals(listOf("0011", "0011", "0000", "0000"), summary["mask_rows"])
         assertEquals(listOf("UUEE", "UUEE", "UUUU", "UUUU"), summary["state_rows"])
@@ -35,7 +40,7 @@ class ExplorationMapTest {
         val frame = confirmedFrame(listOf("1000", "0000", "0000", "0000"))
         assertEquals(1, map.observe(frame))
         assertEquals(1, map.observe(frame))
-        assertEquals(1, map.summary()["occupied_cells"])
+        assertEquals(1, map.summary()["candidate_cells"])
         assertEquals(2, map.summary()["observations"])
     }
 
@@ -53,7 +58,7 @@ class ExplorationMapTest {
         frame["geometry"] = emptyMap<String, Any>()
         assertEquals(0, map.observe(frame))
         assertEquals(0, map.observationCount)
-        assertEquals(0, map.summary()["occupied_cells"])
+        assertEquals(0, map.summary()["candidate_cells"])
     }
 
     @Test fun rejectsMalformedMaskRowsWithoutErasingPreviousFrame() {
@@ -113,6 +118,6 @@ class ExplorationMapTest {
         val states = map.summary()["state_rows"] as List<*>
         assertEquals("UEUU", states[0])
         assertEquals("UUUU", states[1])
-        assertEquals("GEOMETRY_CANDIDATE_NOT_VERIFIED_WALKABLE", map.summary()["semantic_result"])
+        assertEquals("GEOMETRY_CANDIDATE_NOT_VERIFIED_WALKABLE_OR_OCCUPIED", map.summary()["semantic_result"])
     }
 }

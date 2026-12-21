@@ -10,6 +10,11 @@ on:
         required: true
         type: boolean
         default: false
+      publish_release:
+        description: 'Publish the verified APK to GitHub Releases. Leave false to create a signed device-test artifact only.'
+        required: true
+        type: boolean
+        default: false
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -47,15 +52,55 @@ jobs:
       - name: Lint
         run: gradle --no-daemon lintDebug
 
+      - name: Validate embedded workflow Python scripts
+        run: |
+          python3 - <<'PY'
+          import textwrap
+          from pathlib import Path
+
+          marker = "python3 - <<'PY" + "'"
+          validated = 0
+          for path in sorted(Path(".github/workflows").glob("*.yml")):
+              lines = path.read_text().splitlines()
+              index = 0
+              while index < len(lines):
+                  if marker not in lines[index]:
+                      index += 1
+                      continue
+                  start = index + 1
+                  index += 1
+                  body = []
+                  while index < len(lines) and lines[index].strip() != "PY":
+                      body.append(lines[index])
+                      index += 1
+                  if index >= len(lines):
+                      raise SystemExit(f"{path}:{start}: unterminated Python heredoc")
+                  source = textwrap.dedent("\n".join(body))
+                  compile(source, f"{path}:heredoc:{start}", "exec")
+                  validated += 1
+                  index += 1
+
+          if validated == 0:
+              raise SystemExit("No embedded workflow Python scripts were found.")
+          print(f"Validated syntax of {validated} embedded workflow Python scripts.")
+          PY
+
+      - name: Enforce OBSERVE-only source boundary
+        run: |
+          if grep -R -n -E 'AccessibilityService|GestureDescription|android\.accessibilityservice|dispatchGesture|dispatchTap|canPerformGestures' app/src/main; then
+            echo "::error::Gesture-capable AccessibilityService code is not allowed in the OBSERVE-only build."
+            exit 1
+          fi
+
   build-apk:
-    # Publishing a release is intentionally available only through an explicit
-    # manual workflow_dispatch on main; ordinary pushes can never publish APKs. 
+    # Manual dispatch on main creates a signed candidate artifact by default.
+    # It does not publish a GitHub Release.
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
-    name: Signed production release APK (manual run after user approval)
+    name: Signed APK candidate (manual run on main)
     needs: quality
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -80,27 +125,30 @@ jobs:
           ANDROID_SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
         run: |
           test -n "$ANDROID_SIGNING_BUNDLE" || { echo "::error::Repository secret ANDROID_SIGNING_BUNDLE is missing."; exit 1; }
-          printf '%s' "$ANDROID_SIGNING_BUNDLE" > "$RUNNER_TEMP/android-signing-bundle.json"
           python3 - <<'PY'
           import base64
           import json
           import os
           from pathlib import Path
 
-          bundle_path = Path(os.environ["RUNNER_TEMP"]) / "android-signing-bundle.json"
-          bundle = json.loads(bundle_path.read_text())
+          bundle = json.loads(os.environ["ANDROID_SIGNING_BUNDLE"])
           required = ["keystoreBase64", "storePassword", "keyPassword", "keyAlias", "storeType"]
           missing = [key for key in required if not bundle.get(key)]
           if missing:
               raise SystemExit("Signing bundle is missing required fields: " + ", ".join(missing))
+          if bundle["storeType"].upper() != "PKCS12":
+              raise SystemExit("Unexpected keystore type; expected PKCS12.")
+          for field in ["storePassword", "keyPassword", "keyAlias", "storeType"]:
+              if any(ord(char) < 32 for char in str(bundle[field])):
+                  raise SystemExit("Signing bundle field contains a control character: " + field)
 
-          keystore_path = Path(os.environ["RUNNER_TEMP"]) / "nnbbot-release.jks"
+          keystore_path = Path(os.environ["RUNNER_TEMP"]) / "nnbbot-release.p12"
           keystore_path.write_bytes(base64.b64decode(bundle["keystoreBase64"], validate=True))
           keystore_path.chmod(0o600)
 
           values = {
               "NNBBOT_SIGNING_STORE_FILE": str(keystore_path),
-              "NNBBOT_SIGNING_STORE_TYPE": bundle["storeType"],
+              "NNBBOT_SIGNING_STORE_TYPE": "PKCS12",
               "NNBBOT_SIGNING_STORE_PASSWORD": bundle["storePassword"],
               "NNBBOT_SIGNING_KEY_PASSWORD": bundle["keyPassword"],
               "NNBBOT_SIGNING_KEY_ALIAS": bundle["keyAlias"],
@@ -109,7 +157,6 @@ jobs:
               for key, value in values.items():
                   print(f"::add-mask::{value}", flush=True)
                   env_file.write(f"{key}={value}\n")
-          bundle_path.unlink()
           PY
 
       - name: Assemble permanently signed release APK
@@ -124,6 +171,7 @@ jobs:
           ALLOW_SIGNING_KEY_MIGRATION: ${{ inputs.allow_signing_key_migration || false }}
         run: |
           python3 - <<'PY'
+          import hashlib
           import json
           import os
           import re
@@ -143,10 +191,14 @@ jobs:
 
           def package_and_version(path):
               badging = run_text([str(aapt), "dump", "badging", str(path)])
-              match = re.search(r"^package: name='([^']+)' versionCode='([0-9]+)'", badging, re.MULTILINE)
+              match = re.search(
+                  r"^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']*)'",
+                  badging,
+                  re.MULTILINE,
+              )
               if not match:
                   raise SystemExit("Could not read package identity/version from APK.")
-              return match.group(1), int(match.group(2))
+              return match.group(1), int(match.group(2)), match.group(3)
 
           def signer_digests(path):
               output = run_text([str(apksigner), "verify", "--verbose", "--print-certs", str(path)])
@@ -177,7 +229,13 @@ jobs:
                           break
                       output.write(chunk)
 
-          current_package, current_version = package_and_version(apk)
+          current_package, current_version, current_version_name = package_and_version(apk)
+          run_number = int(os.environ["GITHUB_RUN_NUMBER"])
+          run_attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
+          expected_version = 1000 + run_number * 100 + run_attempt
+          expected_version_name = f"0.2.{run_number}.{run_attempt}"
+          if current_version != expected_version or current_version_name != expected_version_name:
+              raise SystemExit("Release APK versionCode/versionName does not match this workflow run.")
           release = github_json(f"https://api.github.com/repos/{repo}/releases/latest")
           assets = {asset["name"]: asset["browser_download_url"] for asset in release.get("assets", [])}
           if "NNBBot.apk" not in assets or "NNBBot-update.json" not in assets:
@@ -188,13 +246,28 @@ jobs:
               headers={"User-Agent": "NNBBot-release-compatibility-check"},
           )
           with urllib.request.urlopen(manifest_request, timeout=30) as response:
-              previous_manifest = json.loads(response.read())
+              manifest_bytes = response.read(64 * 1024 + 1)
+          if len(manifest_bytes) > 64 * 1024:
+              raise SystemExit("Latest update manifest exceeds the supported 64 KiB size.")
+          previous_manifest = json.loads(manifest_bytes)
 
+          if type(previous_manifest.get("schemaVersion")) is not int or previous_manifest["schemaVersion"] != 1:
+              raise SystemExit("Latest update manifest schemaVersion is not supported.")
+          if previous_manifest.get("tagName") != release.get("tag_name"):
+              raise SystemExit("Latest release tag and update manifest tagName do not match.")
+          if previous_manifest.get("apkAsset") != "NNBBot.apk":
+              raise SystemExit("Latest update manifest apkAsset is not NNBBot.apk.")
           if previous_manifest.get("packageName") != current_package:
               raise SystemExit("Package ID differs from the latest published update manifest.")
           if current_package != "com.nbbot.debug":
               raise SystemExit(f"Unexpected release package ID: {current_package}")
-          previous_version = int(previous_manifest.get("versionCode", 0))
+          if type(previous_manifest.get("versionCode")) is not int or not (1 <= previous_manifest["versionCode"] <= 2147483647):
+              raise SystemExit("Latest update manifest versionCode must be a positive Android integer.")
+          if not isinstance(previous_manifest.get("versionName"), str) or not previous_manifest["versionName"].strip():
+              raise SystemExit("Latest update manifest versionName is missing.")
+          if not re.fullmatch(r"[0-9a-fA-F]{64}", str(previous_manifest.get("sha256", ""))):
+              raise SystemExit("Latest update manifest sha256 is invalid.")
+          previous_version = previous_manifest["versionCode"]
           if current_version <= previous_version:
               raise SystemExit(
                   f"APK versionCode {current_version} must exceed latest published versionCode {previous_version}."
@@ -203,9 +276,16 @@ jobs:
           with tempfile.TemporaryDirectory() as temp_dir:
               previous_apk = Path(temp_dir) / "latest-published.apk"
               download(assets["NNBBot.apk"], previous_apk)
-              previous_package, apk_manifest_version = package_and_version(previous_apk)
-              if previous_package != current_package or apk_manifest_version != previous_version:
-                  raise SystemExit("Latest release APK and update manifest package/version do not match.")
+              previous_package, apk_manifest_version, apk_manifest_version_name = package_and_version(previous_apk)
+              if (
+                  previous_package != current_package
+                  or apk_manifest_version != previous_version
+                  or apk_manifest_version_name != previous_manifest["versionName"]
+              ):
+                  raise SystemExit("Latest release APK and update manifest package/versionName do not match.")
+              previous_digest = hashlib.sha256(previous_apk.read_bytes()).hexdigest()
+              if previous_digest != previous_manifest["sha256"].lower():
+                  raise SystemExit("Latest published APK SHA-256 does not match its update manifest.")
               if signer_digests(apk) != signer_digests(previous_apk):
                   if os.environ.get("ALLOW_SIGNING_KEY_MIGRATION", "false").lower() != "true":
                       raise SystemExit(
@@ -221,14 +301,15 @@ jobs:
                   )
 
           print(
-              f"Verified package={current_package}, versionCode={current_version} "
-              f"(previous={previous_version}), and signing certificate continuity."
+              f"Verified package={current_package}, versionCode={current_version}, "
+              f"versionName={current_version_name} (previous={previous_version}), "
+              f"manifest integrity, and signing certificate continuity."
           )
           PY
 
       - name: Remove signing key from runner
         if: always()
-        run: rm -f "$RUNNER_TEMP/nnbbot-release.jks" "$RUNNER_TEMP/android-signing-bundle.json"
+        run: rm -f "$RUNNER_TEMP/nnbbot-release.p12" "$RUNNER_TEMP/android-signing-bundle.json"
 
       - name: Prepare release APK
         run: cp app/build/outputs/apk/release/app-release.apk NNBBot.apk
@@ -263,11 +344,49 @@ jobs:
       - name: Upload signed release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NNBBot-signed-release-apk
+          name: NNBBot-signed-release-candidate
           path: |
             NNBBot.apk
             NNBBot-update.json
           retention-days: 14
+
+  publish-release:
+    # A signed candidate is not a release. Publication requires an explicit
+    # workflow_dispatch input and a successful candidate build on main.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish_release == true
+    name: Publish approved signed APK
+    needs: build-apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified signed candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: NNBBot-signed-release-candidate
+          path: release
+
+      - name: Recheck candidate artifact before publication
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+
+          apk = Path("release/NNBBot.apk")
+          manifest_path = Path("release/NNBBot-update.json")
+          if not apk.is_file() or not manifest_path.is_file():
+              raise SystemExit("Signed candidate artifact is incomplete.")
+          manifest = json.loads(manifest_path.read_text())
+          if manifest.get("packageName") != "com.nbbot.debug":
+              raise SystemExit("Candidate manifest packageName is invalid.")
+          if manifest.get("apkAsset") != "NNBBot.apk":
+              raise SystemExit("Candidate manifest apkAsset is invalid.")
+          if manifest.get("tagName") != "build-${{ github.run_number }}-${{ github.run_attempt }}":
+              raise SystemExit("Candidate manifest tagName does not match this workflow run.")
+          if hashlib.sha256(apk.read_bytes()).hexdigest() != manifest.get("sha256"):
+              raise SystemExit("Candidate APK SHA-256 does not match its manifest.")
+          PY
 
       - name: Publish APK and update manifest to GitHub Releases
         uses: softprops/action-gh-release@v2
@@ -276,8 +395,8 @@ jobs:
           name: NNBBot build ${{ github.run_number }}.${{ github.run_attempt }}
           target_commitish: ${{ github.sha }}
           files: |
-            NNBBot.apk
-            NNBBot-update.json
+            release/NNBBot.apk
+            release/NNBBot-update.json
           generate_release_notes: true
           make_latest: true
           fail_on_unmatched_files: true

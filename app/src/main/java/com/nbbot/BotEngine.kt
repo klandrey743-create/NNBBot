@@ -68,7 +68,10 @@ class BotEngine {
  * Frames are deliberately replaced, never unioned. Until a reliable pan/zoom
  * registration transform exists, cells from different frames cannot be assumed
  * to refer to the same world location. Candidate geometry is not verified
- * walkable/free space.
+ * walkable/free/occupied space.
+ *
+ * State encoding: U = unknown, E = geometry candidate, V = visible geometry
+ * candidate. Neither E nor V is a wall, floor, occupied or walkable label.
  */
 class ExplorationMap(private val gridSize: Int = MinimapGeometryExtractor.GRID_SIZE) {
     private val candidateNow = BooleanArray(gridSize * gridSize)
@@ -156,16 +159,22 @@ class ExplorationMap(private val gridSize: Int = MinimapGeometryExtractor.GRID_S
             }
         }
         return mapOf(
+            "schema_version" to 2,
             "kind" to "current_frame_minimap_geometry_candidate",
             "coordinate_space" to "normalized_minimap_viewport",
             "world_map_ready" to false,
+            "world_map_merge_allowed" to false,
             "registration_status" to "SINGLE_FRAME_ONLY_PAN_ZOOM_NOT_REGISTERED",
             "merge_policy" to "REPLACE_WITH_LATEST_CONFIRMED_FRAME_NO_UNREGISTERED_UNION",
-            "semantic_result" to "GEOMETRY_CANDIDATE_NOT_VERIFIED_WALKABLE",
+            "semantic_result" to "GEOMETRY_CANDIDATE_NOT_VERIFIED_WALKABLE_OR_OCCUPIED",
+            "state_encoding" to mapOf(
+                "U" to "UNKNOWN",
+                "E" to "GEOMETRY_CANDIDATE_NOT_VERIFIED",
+                "V" to "VISIBLE_GEOMETRY_CANDIDATE_NOT_VERIFIED"
+            ),
             "grid_size" to gridSize,
             "observations" to observations,
             "candidate_cells" to candidateCells,
-            "occupied_cells" to candidateCells,
             "visible_cells" to visibleNow.count { it },
             "mask_rows" to rows,
             "state_rows" to states

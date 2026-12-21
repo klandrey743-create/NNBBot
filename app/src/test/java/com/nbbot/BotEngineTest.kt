@@ -31,7 +31,7 @@ class BotEngineTest {
         assertEquals(0.92, engine.snapshot.confidence, 0.0001)
         assertEquals(4, engine.snapshot.candidateFeatureCount)
         assertEquals(1, engine.snapshot.mapObservations)
-        assertEquals(4, engine.mapSnapshot()["occupied_cells"])
+        assertEquals(4, engine.mapSnapshot()["candidate_cells"])
     }
 
     @Test fun colourFeaturesWithoutGeometryDoNotUpdateMapMemory() {
@@ -45,7 +45,7 @@ class BotEngineTest {
         assertEquals(ScreenState.MINIMAP_OPEN, engine.snapshot.screen)
         assertEquals(0, engine.snapshot.candidateFeatureCount)
         assertEquals(0, engine.snapshot.mapObservations)
-        assertEquals(0, engine.mapSnapshot()["occupied_cells"])
+        assertEquals(0, engine.mapSnapshot()["candidate_cells"])
     }
 
     @Test fun featuresFromOtherScreensDoNotReachMapMemory() {
@@ -59,14 +59,16 @@ class BotEngineTest {
         assertEquals(ScreenState.UNKNOWN, engine.snapshot.screen)
         assertEquals(0, engine.snapshot.candidateFeatureCount)
         assertEquals(0, engine.snapshot.mapObservations)
-        assertEquals(0, engine.mapSnapshot()["occupied_cells"])
+        assertEquals(0, engine.mapSnapshot()["candidate_cells"])
     }
 
     @Test fun spatialMemoryIsNotMistakenForWorldMapBeforeRegistration() {
         val summary = BotEngine().mapSnapshot()
-        assertEquals(false, summary["world_map_ready"])
-        assertEquals("SINGLE_FRAME_ONLY_PAN_ZOOM_NOT_REGISTERED", summary["registration_status"])
         assertFalse(summary["world_map_ready"] as Boolean)
+        assertFalse(summary["world_map_merge_allowed"] as Boolean)
+        assertFalse(summary.containsKey("occupied_cells"))
+        assertEquals("GEOMETRY_CANDIDATE_NOT_VERIFIED_WALKABLE_OR_OCCUPIED", summary["semantic_result"])
+        assertEquals("SINGLE_FRAME_ONLY_PAN_ZOOM_NOT_REGISTERED", summary["registration_status"])
     }
 
     @Test fun pauseIsExplicitAndSafe() {

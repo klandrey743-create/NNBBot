@@ -126,36 +126,36 @@ class CaptureService : Service() {
             return
         }
         try {
-        // A new capture session must never inherit ORB descriptors or a transform anchor.
-        MinimapPairwiseRegistrar.reset()
-        DiagnosticStore.clearCurrentSession()
-        finalizing = false
-        releasing = false
-        paused = false
-        lastFrameAt = 0L
-        lastHeartbeatAt = 0L
-        captureWidth = 0
-        captureHeight = 0
-        surfaceRecoveryResult = "NOT_ATTEMPTED"
-        surfaceRecoveryAttempted.set(false)
-        resetCaptureStats()
-        getSharedPreferences("runtime", Context.MODE_PRIVATE).edit()
-            .putBoolean("capture_active", false)
-            .putBoolean("capture_paused", false)
-            .putString("capture_health", "STARTING")
-            .putString(PREF_SESSION_STATE, SESSION_STATE_IDLE)
-            .remove(PREF_SESSION_DIRECTORY)
-            .apply()
+            // A new capture session must never inherit ORB descriptors or a transform anchor.
+            MinimapPairwiseRegistrar.reset()
+            DiagnosticStore.clearCurrentSession()
+            finalizing = false
+            releasing = false
+            paused = false
+            lastFrameAt = 0L
+            lastHeartbeatAt = 0L
+            captureWidth = 0
+            captureHeight = 0
+            surfaceRecoveryResult = "NOT_ATTEMPTED"
+            surfaceRecoveryAttempted.set(false)
+            resetCaptureStats()
+            getSharedPreferences("runtime", Context.MODE_PRIVATE).edit()
+                .putBoolean("capture_active", false)
+                .putBoolean("capture_paused", false)
+                .putString("capture_health", "STARTING")
+                .putString(PREF_SESSION_STATE, SESSION_STATE_IDLE)
+                .remove(PREF_SESSION_DIRECTORY)
+                .apply()
 
-        createNotificationChannel()
-        val notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentTitle("NNBBot активен")
-            .setContentText("Локальное наблюдение и диагностика")
-            .setOngoing(true).build()
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        } else startForeground(NOTIFICATION_ID, notification)
+            createNotificationChannel()
+            val notification = NotificationCompat.Builder(this, CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setContentTitle("NNBBot активен")
+                .setContentText("Локальное наблюдение и диагностика")
+                .setOngoing(true).build()
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            } else startForeground(NOTIFICATION_ID, notification)
 
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val activeProjection = manager.getMediaProjection(resultCode, data)

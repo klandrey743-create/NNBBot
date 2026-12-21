@@ -310,6 +310,8 @@ class CaptureService : Service() {
             framesAnalyzed.incrementAndGet()
         } catch (t: Throwable) {
             processingErrors.incrementAndGet()
+            // Any exception after a frame callback begins invalidates pairwise continuity.
+            try { MinimapPairwiseRegistrar.reset() } catch (_: Throwable) {}
             DiagnosticStore.event("frame_processing_error", mapOf(
                 "error" to t.javaClass.simpleName, "message" to (t.message ?: "")
             ))

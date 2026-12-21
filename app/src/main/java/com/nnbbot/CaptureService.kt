@@ -448,14 +448,20 @@ class CaptureService : Service() {
         watchdogHandler.removeCallbacks(watchdog)
         val now = SystemClock.elapsedRealtime()
         val summary = healthMonitor.stop(now)
+
+        // Stop accepting callbacks and wait for the capture thread to finish its current
+        // frame before counting files or generating the export/manifest.
+        val captureThreadDrained = releaseResources()
         val expectedFrames = if (summary.activeDurationMs > 0L)
             ceil(summary.activeDurationMs.toDouble() / FRAME_INTERVAL_MS.toDouble()).toLong() else 0L
         val minimumExpectedFrames = if (summary.activeDurationMs > 0L)
             ceil(summary.activeDurationMs.toDouble() / (FRAME_INTERVAL_MS * 1.5)).toLong().coerceAtLeast(1L) else 0L
         val saved = framesSaved.get()
+        val analyzed = framesAnalyzed.get()
         val coverage = if (expectedFrames > 0L) (saved.toDouble() / expectedFrames.toDouble()).coerceAtMost(1.0) else 0.0
         val systemStopped = reason == "media_projection_stopped_by_system" || reason == "virtual_display_stopped_by_system"
-        val complete = saved > 0L && saved >= minimumExpectedFrames && !summary.stalled && stallsDetected.get() == 0L && !systemStopped
+        val complete = saved > 0L && saved >= minimumExpectedFrames &&
+            !summary.stalled && stallsDetected.get() == 0L && !systemStopped && captureThreadDrained
 
         getSharedPreferences("runtime", MODE_PRIVATE).edit()
             .putBoolean("capture_active", false).putBoolean("capture_paused", false)
@@ -479,7 +485,7 @@ class CaptureService : Service() {
             "processing_drops" to processingDrops.get(),
             "interval_drops" to intervalDrops.get(),
             "frames_saved" to saved,
-            "frames_analyzed" to framesAnalyzed.get(),
+            "frames_analyzed" to analyzed,
             "bitmap_conversion_failures" to bitmapConversionFailures.get(),
             "frame_save_failures" to frameSaveFailures.get(),
             "processing_errors" to processingErrors.get(),
@@ -489,13 +495,17 @@ class CaptureService : Service() {
             "frame_coverage_ratio" to coverage,
             "last_saved_frame_age_ms" to summary.lastFrameAgeMs,
             "stall_detected_at_stop" to summary.stalled,
+            "capture_thread_drained" to captureThreadDrained,
             "capture_complete" to complete
         ))
-        DiagnosticStore.event("capture_stop_requested", mapOf("reason" to reason))
-        releaseResources()
+        DiagnosticStore.event("capture_stop_requested", mapOf(
+            "reason" to reason,
+            "capture_thread_drained" to captureThreadDrained
+        ))
 
         if (finalize) {
-            val sessionDirectory = DiagnosticExporter.export(this)
+            // Do not export a potentially changing directory if a callback did not drain.
+            val sessionDirectory = if (captureThreadDrained) DiagnosticExporter.export(this) else null
             if (sessionDirectory != null) storeSessionState(SESSION_STATE_READY, sessionDirectory)
             else storeSessionState(SESSION_STATE_FAILED)
         }
@@ -525,11 +535,12 @@ class CaptureService : Service() {
         if (handler == null || !handler.post(reset)) reset.run()
     }
 
-    private fun releaseResources() {
-        if (releasing) return
+    private fun releaseResources(): Boolean {
+        if (releasing) return false
         releasing = true
-        // Drain the registrar reset after any callback already executing on this handler.
+        // Queue reset behind the active callback, then drain the handler before export.
         resetMinimapRegistrationOnCaptureThread()
+        var drained = true
         try {
             watchdogHandler.removeCallbacks(watchdog)
             try { display?.release() } catch (_: Throwable) {}
@@ -545,9 +556,22 @@ class CaptureService : Service() {
                 try { oldProjection.unregisterCallback(callback) } catch (_: Throwable) {}
             }
             try { oldProjection?.stop() } catch (_: Throwable) {}
-            captureThread?.quitSafely()
+            val oldCaptureThread = captureThread
+            oldCaptureThread?.quitSafely()
+            if (oldCaptureThread != null && Thread.currentThread() !== oldCaptureThread) {
+                try {
+                    oldCaptureThread.join(5_000L)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    drained = false
+                }
+                if (oldCaptureThread.isAlive) drained = false
+            }
             captureThread = null
             captureHandler = null
+            MinimapPairwiseRegistrar.reset()
+            if (processing.get()) drained = false
+            return drained
         } finally {
             releasing = false
         }

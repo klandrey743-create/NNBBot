@@ -1,55 +1,91 @@
-# NNBBot — APK Build and Release Policy
+# NNBBot — APK build and release policy
 
 **Status:** Active  
-**Applies to:** Every NNBBot APK build and publication
+**Applies to:** Every NNBBot CI run, signed APK build, and publication.
 
-## Required pipeline
+## Workflow triggers and what they do
 
-1. A change pushed to `main`, a pull request, or a manual workflow run starts GitHub Actions.
-2. The `quality` job runs first:
-   - `testDebugUnitTest`
-   - `lintDebug`
-3. The `build-apk` job has an explicit `needs: quality` dependency. It must not start unless the complete quality job succeeds.
-4. Only after the quality gate passes does the workflow run `assembleDebug`.
-5. The resulting APK is uploaded as a temporary Actions artifact for traceability.
-6. A direct-download APK is published to GitHub Releases only for a successful run on `main` (push or manual dispatch on `main`). Pull requests and runs on other branches must not publish a release.
+The authoritative workflow is `.github/workflows/android-ci.yml`.
 
-## Release verification before sharing
+| Trigger | Quality checks | Signed Release APK | GitHub Release publication |
+|---|---:|---:|---:|
+| Push to `main` | Yes | No | No |
+| Push to `feature/**` | Yes | No | No |
+| Pull request | Yes | No | No |
+| Manual dispatch on `main` | Yes | Yes, after quality passes | Yes, after all release checks pass |
+| Manual dispatch on another ref | Yes | No | No |
 
-Never tell the user that an APK is ready, and never share the direct download URL, until all of the following have been verified for the relevant workflow run:
+The release job is guarded by both `github.ref == 'refs/heads/main'` and `github.event_name == 'workflow_dispatch'`. A push, pull request, or commit-message convention cannot publish a release.
 
-- The workflow run completed with conclusion `success`.
-- The `quality` job completed successfully.
-- The `build-apk` job completed successfully.
-- The GitHub Release exists and contains the `NNBBot.apk` asset.
-- The release is marked as the latest release, so the stable URL resolves to the intended build.
+## Quality job
 
-Stable direct-download URL:
+The `quality` job runs, in order:
+
+- `gradle --no-daemon testDebugUnitTest`
+- `gradle --no-daemon lintDebug`
+
+The signed release job has `needs: quality` and cannot run unless the complete quality job succeeds.
+
+## Signed release job
+
+A manual dispatch on `main` builds the **Release** variant using `assembleRelease`, not `assembleDebug`.
+
+Before publication, the workflow:
+
+1. Reads the existing `ANDROID_SIGNING_BUNDLE` repository secret. It must be the established PKCS12 signing bundle; do not generate a replacement as part of routine releases.
+2. Verifies the APK signature.
+3. Verifies package ID `com.nbbot.debug`.
+4. Verifies that the new `versionCode` exceeds the latest published manifest version.
+5. Verifies that the latest published APK and manifest agree on package ID and version.
+6. Compares the candidate signing-certificate SHA-256 set with the latest published APK. A mismatch fails closed unless the one-time migration input is explicitly enabled by an authorized maintainer after a separate user-approved migration decision.
+7. Generates `NNBBot-update.json` with the APK SHA-256, package, version and release tag.
+8. Publishes `NNBBot.apk` and `NNBBot-update.json` to GitHub Releases.
+
+Version values are derived from the GitHub Actions run:
+- `versionCode = 1000 + GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT`
+- `versionName = 0.2.<GITHUB_RUN_NUMBER>.<GITHUB_RUN_ATTEMPT>`
+- release tag: `build-<GITHUB_RUN_NUMBER>-<GITHUB_RUN_ATTEMPT>`
+
+The APK's package ID is `com.nbbot.debug`; the development Debug variant uses `com.nbbot.debug.dev`.
+
+## Approval and release verification
+
+A green CI run is not authorization to publish. Do not manually dispatch the release workflow or publish an APK until the user has explicitly approved publication and the pre-release device gates in `RELEASE_READINESS_DEVICE_VALIDATION.md` are satisfied.
+
+Never tell the user that a new APK is ready, or share a new download URL, until the relevant run has been checked:
+
+- workflow run conclusion is `success`;
+- `quality` and signed release jobs completed successfully;
+- the release exists and contains both expected assets;
+- the release tag and source commit are correct;
+- the release is the intended latest release.
+
+Stable direct-download URL, only after verifying the new release:
 
 `https://github.com/klandrey743-create/NNBBot/releases/latest/download/NNBBot.apk`
 
-The Actions artifact ZIP is a secondary diagnostic/traceability copy, not the preferred user download.
+An Actions artifact is not a published release and must not be described as one.
 
 ## Failure handling
 
-- If unit tests or lint fail, do not build or publish an APK. Fix the cause and rerun the full pipeline.
-- If APK assembly fails, do not publish or share a download link.
-- If release publication fails, treat the APK as unpublished even if the build job produced an Actions artifact. Resolve the publication error and rerun.
-- Do not use an earlier APK as though it were the result of a newer commit.
-- Verify the run's commit SHA before describing which source revision the APK contains.
+- If tests or lint fail, do not build or publish. Fix the cause and rerun checks.
+- If signing, package/version compatibility, APK verification or release publication fails, treat the candidate as unpublished.
+- Do not substitute an older APK for a newer source revision.
+- Verify the workflow run's commit SHA before describing which source revision an APK contains.
+- Never expose signing passwords, private key bytes, upload tokens or other secrets in logs, issues or chat.
+
+## Signing continuity
+
+The last published release, `build-222-1`, was built by Actions run [50605118495](https://github.com/klandrey743-create/NNBBot/actions/runs/50605118495). Its logs show the permanent signing bundle was decoded and its signer SHA-256 was:
+
+`ee8cd83b4a4bdb0e40b6731d65c7dc5b76eebfde7779ebe7c125b0bb78da1573`
+
+This is evidence that the permanent key was used for that release; the previous claim that it was signed by an ephemeral runner key was incorrect. The non-publishing `Verify existing Android release signing key` workflow checks whether the current repository secret still matches the published APK. It must not create a key or publish a release.
+
+Do not generate a new key, uninstall the installed app, or perform a migration unless a real signer comparison demonstrates a mismatch and the user explicitly approves the migration.
 
 ## Scope and limitations
 
-A green CI run proves only the checks actually executed in GitHub Actions. It does not prove real-device behavior for MediaProjection, overlays, AccessibilityService, Android OEM restrictions, or gameplay automation. Those still require physical-device validation.
+CI proves only the checks that ran in GitHub Actions. It does not prove real-device behavior for MediaProjection, foreground services, overlays, OEM restrictions, APK installer handoff, update continuity, capture lifecycle, or recovery. These require physical-device validation.
 
-Current automated quality gates are unit tests and Android lint. Add further automated checks to the `quality` job when they become available and reliable; keep the APK job dependent on the complete quality job.
-## In-place update compatibility gate
-
-Before publishing a new APK, the release job must compare it with the latest published release:
-
-- The APK package ID must match the latest update manifest and remain `com.nbbot.debug`.
-- The new `versionCode` must be greater than the version in the latest published update manifest; do not rely on a stale hard-coded threshold.
-- The new APK signing-certificate SHA-256 set must exactly match the latest published APK. If it differs, stop the release: Android will reject an in-place update, and the app's updater intentionally rejects the mismatched certificate.
-- The latest APK and its manifest must agree on package ID and version before they are used as the compatibility baseline.
-
-This protects users from receiving a release that can be downloaded but cannot be installed over their current signed app. If the original signing key for the installed release was lost, no build-system change can recreate it; a one-time uninstall/reinstall migration is required before future in-app updates can work.
+The app's first-stage operating mode is OBSERVE-only. No gameplay taps, gestures, movement commands, path planning, or global map fusion are permitted in this stage. The release gate must not weaken these constraints.

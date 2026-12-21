@@ -128,7 +128,7 @@ class CaptureService : Service() {
             releaseCaptureStartReservation()
             DiagnosticStore.event("capture_start_failed", mapOf("reason" to "missing_projection_consent"))
             setInactiveHealth("START_FAILED")
-            stopSelf()
+            stopSelf(startId)
             return
         }
         try {
@@ -252,7 +252,7 @@ class CaptureService : Service() {
                 DiagnosticStore.event("capture_start_failed_before_session_created")
             }
             stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            stopSelf(startId)
         }
     }
 

@@ -3,9 +3,9 @@
 **Актуально на:** 21 декабря 2026  
 **Репозиторий:** https://github.com/klandrey743-create/NNBBot  
 **Основная ветка:** `main`  
-**Последний merged PR:** [#25](https://github.com/klandrey743-create/NNBBot/pull/25)  
+**Последний merged PR:** [#26](https://github.com/klandrey743-create/NNBBot/pull/26)  
 **Текущая ветка:** `main`; PR #25 включён в неё.  
-**CI:** PR run [#391](https://github.com/klandrey743-create/NNBBot/actions/runs/50754275739) и main run [#398](https://github.com/klandrey743-create/NNBBot/actions/runs/50754839689) завершились успешно.
+**CI:** PR #26 run [#403](https://github.com/klandrey743-create/NNBBot/actions/runs/50757905690), main run [#404](https://github.com/klandrey743-create/NNBBot/actions/runs/50760549261) — success.
 
 Этот документ — единая актуальная точка входа для продолжения разработки. При расхождении с историческими записями ниже приоритет имеют разделы «Текущее состояние» и «Инварианты». История PR и старые экспериментальные наблюдения не являются описанием текущего состояния.
 
@@ -21,6 +21,9 @@
 - Map summary schema 2 — только геометрические кандидаты одного viewport: `candidate_cells`, `visible_cells`, `U/E/V`; `occupied_cells` удалён, `world_map_ready=false`, `world_map_merge_allowed=false`.
 - OBSERVE-only усилен удалением AccessibilityService; CI проверяет отсутствие gesture dispatch API в `app/src/main`.
 
+
+- PR #26 merged; CI #403 and main CI #404 passed all configured quality checks. The offline baseline now includes positive same-geometry, different-layout and possible low-texture/occlusion spot checks.
+- PR #27 (feature branch `feat/minimap-geometry-overlap-audit`) adds a separate per-frame direct-overlap diagnostic for consecutive 48×48 candidate masks. It reports counts, IoU, containment, Dice, area ratio and centroid distance with no thresholds or map-registration decision. ORB rejection does not suppress it; lifecycle gaps reset it. The diagnostic is being persisted as per-frame JSON schema 7 and in `registration_audit.json`. PR #27 remains unmerged pending full CI.
 
 ## 1. Что строим
 
@@ -59,6 +62,8 @@ Minimap presence / structure analysis
 Minimap crop / content viewport
         |
         +----> Geometry extraction (candidate masks)
+        |              |
+        |              +----> Geometry overlap audit (unaligned metrics only)
         |              |
         |              v
         |        ExplorationMap (single viewport memory)

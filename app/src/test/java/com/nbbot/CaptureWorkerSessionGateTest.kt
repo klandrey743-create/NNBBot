@@ -20,9 +20,12 @@ class CaptureWorkerSessionGateTest {
         }
         gate.attachAndStart(worker)
 
-        assertTrue(gate.hasLiveWorker())
-        assertFalse(gate.reserveStart())
-        releaseWorker.countDown()
+        try {
+            assertTrue(gate.hasLiveWorker())
+            assertFalse(gate.reserveStart())
+        } finally {
+            releaseWorker.countDown()
+        }
         worker.join(2_000L)
         assertFalse(worker.isAlive)
         assertFalse(gate.hasLiveWorker())

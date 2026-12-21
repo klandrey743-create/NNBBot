@@ -34,7 +34,7 @@ class MainActivity : Activity() {
                 val readFlags = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
                 try {
                     require(readFlags != 0) { "Android не выдал разрешение на чтение выбранной папки." }
-                    contentResolver.takePersistableUriPermission(tree, readFlags)
+                    contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     getSharedPreferences("game_inventory", MODE_PRIVATE).edit()
                         .putString("tree_uri", tree.toString()).apply()
                     status.text = "Папка выбрана. Нажми кнопку сканирования ещё раз."

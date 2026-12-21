@@ -69,6 +69,9 @@ class BotEngineTest {
         assertEquals("GEOMETRY_CANDIDATE_NOT_VERIFIED_WALKABLE_OR_OCCUPIED", summary["semantic_result"])
         assertEquals("SINGLE_FRAME_ONLY_PAN_ZOOM_NOT_REGISTERED", summary["registration_status"])
         assertFalse(summary["world_map_ready"] as Boolean)
+        assertFalse(summary["world_map_merge_allowed"] as Boolean)
+        assertFalse(summary.containsKey("occupied_cells"))
+        assertEquals("GEOMETRY_CANDIDATE_NOT_VERIFIED_WALKABLE_OR_OCCUPIED", summary["semantic_result"])
     }
 
     @Test fun pauseIsExplicitAndSafe() {

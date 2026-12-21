@@ -1,79 +1,90 @@
 # Release readiness and real-device validation
 
-**Baseline:** `main` after PR #23 (`9bcce43386184853a430a8e0335b434590b78670`); PR #21 and PR #23 are squash-merged.  
-**Purpose:** define evidence required before publishing a release APK or calling the app ready for daily use.
+**Purpose:** define the evidence required before a signed release is published and before NNBBot can be called ready for regular use.
 
-> CI success is necessary but not sufficient. Unit tests and Android Lint do not exercise MediaProjection, Android foreground-service policy, FileProvider installation, actual APK signing continuity, or recovery on a physical device.
+> A green CI run is necessary but not sufficient. Unit tests and Android Lint do not exercise MediaProjection, Android foreground-service policy, overlays on the target OEM, actual installer handoff, in-place updates, or process recovery on a physical device.
 
-## Current verified state
+## Current verified state (2026-12-21)
 
-- PR #21 is merged into `main`.
-- The main-branch workflow run for the merge completed successfully: Unit Tests and Android Lint passed.
-- The signed production APK job was skipped; no release APK was produced by that run.
-- No physical-device integration test has been recorded for this commit.
-- Release application ID is `com.nbbot.debug`; debug application ID is `com.nbbot.debug.dev`.
-- The last published release `build-222-1` was produced by successful Actions run [50605118495](https://github.com/klandrey743-create/NNBBot/actions/runs/50605118495). Its logs show `Decode permanent signing key` succeeded, `ANDROID_SIGNING_BUNDLE` was present, and the APK signer SHA-256 was `ee8cd83b4a4bdb0e40b6731d65c7dc5b76eebfde7779ebe7c125b0bb78da1573`.
-- Therefore, there is direct evidence that the repository secret and permanent signing bundle were available and used for the last published release. The earlier suggestion that this APK may have used an ephemeral runner key was incorrect.
-- The current workflow compares the candidate signer with the latest published APK and fails closed on mismatch unless the one-time migration input is explicitly enabled. Do not generate a new key or perform a signing migration unless a real comparison proves it is necessary.
-- The secret's current value cannot be read through repository source inspection, but the successful build log proves it was usable for `build-222-1`.
+- PR #21, #23 and #24 are merged into `main`.
+- PR #23 hardens updater manifest and APK metadata validation and makes release publication manual-only.
+- PR #24 records the historical signing evidence and corrects the earlier false suggestion that the last release used a temporary runner key.
+- Last published release: `build-222-1`, Actions run [50605118495](https://github.com/klandrey743-create/NNBBot/actions/runs/50605118495).
+- The run logs show `ANDROID_SIGNING_BUNDLE` was present and decoded. Published APK signer SHA-256: `ee8cd83b4a4bdb0e40b6731d65c7dc5b76eebfde7779ebe7c125b0bb78da1573`.
+- PR #25 adds a manually triggered, non-publishing verifier for the current secret. Its CI run [50751002333](https://github.com/klandrey743-create/NNBBot/actions/runs/50751002333) passed Unit Tests and Android Lint; its release job was skipped. This verifies the PR's code quality, **not** the secret's current signer until the verifier is manually run on `main`.
+- No new APK has been published as part of this work.
+- No physical-device integration report is available. Device validation remains blocked/pending.
+- Release package ID is `com.nbbot.debug`; Debug package ID is `com.nbbot.debug.dev`.
+- Current source uses MediaProjection for user-consented screen capture. AccessibilityService is not required for this flow and is being removed from the app to eliminate an unnecessary gesture-capable path and permission requirement.
+- Pairwise registration remains fail-closed. No global map fusion, path planning or gameplay input is enabled.
 
-## Release gates
+## Release process: avoid circular gates
 
-### Gate 1 — signing and package preflight
+There are two separate decisions:
 
-- [x] Historical evidence: `ANDROID_SIGNING_BUNDLE` was present and successfully decoded for release `build-222-1` (Actions run 222).
-- [ ] Confirm the existing permanent keystore and bundle are securely backed up. Do not generate a replacement key just because a new release workflow is being prepared; never commit the key or send it in chat.
-- [ ] Candidate APK package name is exactly `com.nbbot.debug`.
-- [ ] Candidate versionCode is greater than the latest published versionCode.
-- [ ] Candidate APK signature is verified with apksigner.
-- [ ] If the signer differs from the published APK, migration is explicitly accepted and the user is warned that old installations need a one-time uninstall/reinstall.
-- [ ] Before any uninstall, export diagnostics and securely preserve any app credentials/tokens that would otherwise be lost. Android Keystore data is removed with the app.
+1. **Pre-publication readiness:** complete Gates 1–3 and Gate 5 on the target phone, and obtain explicit user approval before manually dispatching a Release workflow.
+2. **Post-publication update validation:** complete Gate 4 against the newly published release. Only then claim that the in-app update path has been end-to-end validated.
 
-### Gate 2 — install and basic Android integration
+Gate 4 cannot be a prerequisite for the first publication because its test requires a published release. A successful publication alone does not mean Gate 4 passed.
 
-On the actual target phone, record Android version, device model, installed package name, installed versionCode, and installed signer SHA-256 before testing.
+## Gate 1 — signing, package and version preflight
 
-- [ ] Install the candidate APK using the intended initial-install or migration path.
+- [x] Historical evidence: `ANDROID_SIGNING_BUNDLE` was present and successfully decoded for `build-222-1`.
+- [ ] Run the non-publishing signing verifier on `main`; compare the current repository secret with the latest published APK signer.
+- [ ] Confirm the permanent keystore and bundle are securely backed up. Do not generate a replacement key.
+- [ ] Candidate Release APK package ID is exactly `com.nbbot.debug`.
+- [ ] Candidate versionCode exceeds the latest published versionCode.
+- [ ] Candidate APK passes `apksigner verify`.
+- [ ] Candidate signer exactly matches the published signer. If not, stop; migration requires a separate explicit user decision.
+- [ ] Never uninstall as a diagnostic step. Before any separately approved migration, export diagnostics and preserve credentials/tokens.
+
+## Gate 2 — install and basic Android integration
+
+On the actual target phone, record Android version, device model, package name, installed versionCode and installed signer SHA-256 before testing.
+
+- [ ] Install the candidate using the intended initial-install path (or separately approved migration path).
 - [ ] Launch app; verify no crash and expected version is displayed.
-- [ ] Grant only the permissions needed for the test, using Android system prompts.
+- [ ] Grant only required permissions using Android system prompts: overlay permission if needed for the floating controller, notification permission where applicable, and MediaProjection consent at capture start.
+- [ ] Confirm no AccessibilityService enablement is requested or required.
 - [ ] Start screen observation through MediaProjection consent.
 - [ ] Confirm foreground notification/service remains active during capture.
 - [ ] Confirm frames and diagnostic events are written to the intended session.
 - [ ] Stop capture normally; confirm service exits and archive reaches READY.
-- [ ] Repeat with user cancelling MediaProjection consent; previous READY archive must remain accessible.
-- [ ] Verify screen rotation, app backgrounding/foregrounding, and display lock/unlock behavior are handled safely (no false map updates).
+- [ ] Cancel MediaProjection consent; verify previous READY archive remains accessible.
+- [ ] Verify screen rotation, app background/foreground and display lock/unlock do not cause false map updates.
 
-### Gate 3 — lifecycle and recovery
+## Gate 3 — lifecycle and recovery
 
 - [ ] Run a short capture and stop normally.
-- [ ] Run a longer capture (at least 10 minutes); monitor frame cadence, memory, heat, and service stability.
+- [ ] Run a longer capture (at least 10 minutes); monitor frame cadence, memory, heat and service stability.
 - [ ] During capture, force-stop the process from Android Settings (do not use gameplay input). Relaunch app.
 - [ ] Confirm interrupted session is recovered or explicitly marked FAILED with diagnostics preserved; no new session may overwrite it while the old worker is alive.
 - [ ] Confirm a new capture can start only after previous worker termination/recovery.
 - [ ] Confirm partial `.tmp`/`.part` files do not appear as completed frames or archives.
-- [ ] Confirm export can be opened and includes manifest, events, report, and available frame files.
+- [ ] Confirm export can be opened and includes manifest, events, report and available frame files.
 
-### Gate 4 — updater end-to-end
+## Gate 4 — updater end-to-end (post-publication)
 
-- [ ] Confirm installed release package is `com.nbbot.debug`.
-- [ ] Publish a candidate release only after Gates 1–3 pass.
+- [ ] Confirm installed release package is `com.nbbot.debug` and signer matches the published release.
 - [ ] From the installed app, check for updates; verify release metadata and manifest are accepted.
 - [ ] Verify APK download completes and SHA-256 matches the published manifest.
-- [ ] Verify updater rejects wrong package, wrong signer, bad digest, invalid tag, and non-increasing version.
+- [ ] Verify updater rejects wrong package, wrong signer, bad digest, invalid tag and non-increasing version.
 - [ ] Launch Android package installer from FileProvider URI and complete installation.
 - [ ] Verify update installs over the existing app without uninstall when signer continuity is expected.
 - [ ] Relaunch app; verify settings/diagnostics survive update and displayed versionCode increases.
 - [ ] Repeat update check; it should report no newer version.
 
-### Gate 5 — observe-only safety and perception evidence
+## Gate 5 — observe-only safety and perception evidence (pre-publication)
 
-- [ ] Verify app does not send gameplay taps, gestures, or movement commands.
+- [ ] Verify the app contains no AccessibilityService or callable gesture/tap path.
+- [ ] Verify no code sends gameplay taps, gestures or movement commands.
 - [ ] Verify `UNKNOWN` never becomes `WALL` or `WALKABLE`.
-- [ ] Verify `world_map_ready=false` and `world_map_merge_allowed=false`.
-- [ ] Capture representative sessions with stable viewport, panning, zoom, overlays, and screen transitions.
+- [ ] Verify map output is explicitly a candidate geometry snapshot, not occupied/free/walkable classification.
+- [ ] Verify `world_map_ready=false` and no cross-frame/global merge is allowed.
+- [ ] Capture representative sessions with stable viewport, panning, zoom, overlays and screen transitions.
 - [ ] Inspect pairwise correspondence visualizations and false matches; do not infer registration quality from inlier count alone.
 - [ ] Keep pairwise registration fail-closed until an independent display-mode classifier is implemented and validated on labelled data.
-- [ ] Do not enable global map fusion, path planning, or gameplay input as part of release smoke testing.
+- [ ] Do not enable global map fusion, path planning or gameplay input as part of release smoke testing.
 
 ## Test report template
 
@@ -94,4 +105,4 @@ For every device run, record:
 
 ## Release decision
 
-A successful CI run alone does **not** authorize release. Publish only when Gates 1–4 pass on the intended phone and Gate 5 confirms the observe-only invariants. Do not assume signing migration is needed: the last published release was signed with the permanent bundle (SHA-256 above). Only consider migration if the actual candidate signer differs from that published certificate, and then treat it as a separate, explicitly approved one-time installation event. Do not claim device validation until a test report with actual device evidence exists.
+Do not claim full release readiness from CI alone. Publish only after pre-publication Gates 1–3 and 5 pass on the intended phone and the user explicitly approves the release dispatch. Gate 4 is a separate post-publication validation. Do not claim the updater is end-to-end proven until Gate 4 has a real-device PASS report. Do not claim device validation until a report with actual device evidence exists.

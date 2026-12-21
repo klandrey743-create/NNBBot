@@ -1,13 +1,14 @@
 # Android device validation checklist
 
 Status: prepared for manual validation; **not yet executed**.
-Target: reviewed `main` commit containing the approved signed Release APK. Current audit PR #25 must pass its latest CI and be merged before a release build; use the exact head SHA shown in the PR when recording test evidence.
+Target: signed candidate artifact from a reviewed `main` commit, produced by manually dispatching `Android CI` with `publish_release=false`. Current audit PR #25 must pass its latest CI and be merged before candidate build; record the exact workflow run and source commit SHA.
 Mode: OBSERVE-only. Do not enable taps, movement, navigation, or map fusion.
 
 ## 0. Preconditions and safety
 
-- [ ] Build/install only an APK built from the exact reviewed PR head after CI is green.
-- [ ] Verify Release `applicationId = com.nbbot.debug` (Debug uses `com.nbbot.debug.dev`) and compare the signing certificate with the currently installed app before attempting an update. Do not uninstall the existing app to work around a signature mismatch.
+- [ ] Confirm the candidate workflow run is successful and its source commit is the reviewed `main` HEAD.
+- [ ] Download and extract the `NNBBot-signed-release-candidate` Actions artifact from that run; do not use an APK from an older run or PR artifact.
+- [ ] Verify Release `applicationId = com.nbbot.debug` (Debug uses `com.nbbot.debug.dev`) and compare the candidate signer with the currently installed app before attempting an update. Do not uninstall the existing app to work around a signature mismatch.
 - [ ] Preserve/export any existing diagnostic archive before testing.
 - [ ] Keep the game in a harmless/non-critical state. The bot must only capture and observe.
 - [ ] Record device model, Android version, app version/commit, screen resolution, and whether battery optimization is enabled.

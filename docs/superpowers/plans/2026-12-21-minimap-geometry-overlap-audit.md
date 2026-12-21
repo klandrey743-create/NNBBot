@@ -87,7 +87,7 @@
 ## Completion record
 
 - TDD RED: Android CI run #405 failed at test compilation with unresolved `MinimapGeometryOverlapDiagnostic`, as intended before production implementation.
-- TDD GREEN: Android CI run #413 passed on the implementation head. Final verification: Android CI run #416 passed Unit Tests, Android Lint, embedded workflow Python syntax validation, and OBSERVE-only source guard on final head `8eebc7718d6acca58bdb90dc3b41a2a1e5687457`.
+- TDD GREEN: Android CI run #413 passed on the implementation head. Final verification: Android CI run #418 passed Unit Tests, Android Lint, embedded workflow Python syntax validation, and OBSERVE-only source guard on final head `6783aad5380caf2b5bacc21bdd779773614c262e`.
 - The three recording-derived mask pairs are pinned by pure Kotlin tests; invalid/empty masks, missing frame name, lifecycle reset and dimension changes are covered.
 - The audit is integrated independently of ORB, reset on capture lifecycle breaks, persisted in per-frame details JSON schema 7, and retained in `registration_audit.json`.
 - No ORB thresholds, world-map flags, ExplorationMap behavior, gameplay input, APK, or release publication changed.

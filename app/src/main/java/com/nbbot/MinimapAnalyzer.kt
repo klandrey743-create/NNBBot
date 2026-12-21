@@ -134,6 +134,11 @@ object MinimapAnalyzer {
                 )
                 Core.extractChannel(contentRegion, registrationGray, 2)
                 val registration = MinimapPairwiseRegistrar.observe(registrationGray, sourceFrameName)
+                val viewportMotionEvidence = MinimapViewportMotionClassifier.classify(
+                    registration,
+                    registrationGray.cols(),
+                    registrationGray.rows()
+                )
                 return common + mapOf(
                     "status" to "features_extracted",
                     "content_roi_in_minimap_crop" to contentBounds,
@@ -145,6 +150,18 @@ object MinimapAnalyzer {
                     "cyan_components" to components(cyan),
                     "yellow_components" to components(yellow),
                     "registration" to registration,
+                    "viewport_motion_evidence" to mapOf(
+                        "status" to viewportMotionEvidence.status.name,
+                        "reason" to viewportMotionEvidence.reason,
+                        "evidence_available" to viewportMotionEvidence.evidenceAvailable,
+                        "scale" to viewportMotionEvidence.scale,
+                        "translation_fraction" to viewportMotionEvidence.translationFraction,
+                        "rotation_degrees" to viewportMotionEvidence.rotationDegrees,
+                        "inlier_count" to viewportMotionEvidence.inlierCount,
+                        "inlier_ratio" to viewportMotionEvidence.inlierRatio,
+                        "reprojection_error_px" to viewportMotionEvidence.reprojectionErrorPx,
+                        "scope" to viewportMotionEvidence.scope
+                    ),
                     "viewport_content_evidence" to mapOf(
                         "status" to viewportContentEvidence.status.name,
                         "reason" to viewportContentEvidence.reason,

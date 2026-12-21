@@ -2,13 +2,12 @@
 
 **Дата актуализации:** 21 декабря 2026  
 **Основная ветка:** `main`  
-**Последний проверенный HEAD `main`:** `c3dfa6698bbbec08efd16dee90c145d728300338` (после PR #24)  
-**Последний merged PR:** [#24 — release-readiness documentation](https://github.com/klandrey743-create/NNBBot/pull/24)  
-**Активный PR аудита:** [#25](https://github.com/klandrey743-create/NNBBot/pull/25), ветка `chore/verify-existing-signing-key-2026-12-21`  
-**Статус PR #25:** расширенный пакет проходит отдельный CI; актуальный run и head см. в самом PR  
+**Последний merged PR:** [#25 — OBSERVE-only safety and gated release workflow](https://github.com/klandrey743-create/NNBBot/pull/25)  
+**Текущая ветка:** `main`; PR #25 уже включён в неё.  
+**Проверка после merge:** PR CI run [#391](https://github.com/klandrey743-create/NNBBot/actions/runs/50754275739) прошёл; итоговый main CI после merge необходимо дождаться в Actions.
 **Режим приложения:** OBSERVE-only
 
-> Сведения о main относятся к указанному HEAD. Изменения PR #25 перечислены отдельно и не считаются частью main до merge. Успешный CI подтверждает сборку, unit tests и lint, но не подтверждает корректность распознавания на реальном устройстве.
+> PR #25 уже объединён в main. Успешный CI подтверждает только те проверки, которые реально выполнялись; он не подтверждает корректность распознавания и жизненного цикла на реальном устройстве.
 
 ## Цель
 
@@ -82,14 +81,12 @@
 
 ## Проверки
 
-- PR #21, #23 и #24 merged в `main`; PR #21 содержит capture lifecycle, worker gate, RGBA packing, atomic frame commit и fail-closed display-mode evidence.
-- CI после PR #24 прошёл; сборка/публикация Release APK не запускалась.
-- Первоначальный verifier-only head PR #25 прошёл Unit Tests и Lint в run #347. Расширенный PR выявил одну устаревшую semantic assertion; её исправили. Актуальный CI статус смотри в PR #25.
-- PR #25 добавляет непубликующий verifier signing bundle, единый PKCS12 контракт, удаление AccessibilityService/gesture path, map summary schema 2, дополнительные тесты и signed candidate artifact по умолчанию; публикация вынесена в отдельный job и требует `publish_release=true`.
-- У PR #25 нет права автоматически публиковать APK: release job пропускается на PR.
-- Проверка текущего секрета ещё не выполнена; её можно запускать только вручную на `main`.
+- PR #21, #23, #24 и #25 merged в `main`. PR #21 содержит capture lifecycle, worker gate, RGBA packing, atomic frame commit и fail-closed display-mode evidence.
+- PR #25 добавил непубликующий verifier signing bundle, единый PKCS12 контракт, удаление AccessibilityService/gesture path, map summary schema 2, проверки inline Python и signed candidate artifact по умолчанию; публикация вынесена в отдельный job и требует `publish_release=true`.
+- PR CI run #391 прошёл Unit Tests, Lint, синтаксическую проверку Python heredoc в workflows и OBSERVE-only source guard. Main CI после merge — обязательная отдельная проверка.
+- Проверка текущего секрета ещё не выполнена; verifier необходимо вручную запустить на `main`.
+- Ни candidate APK, ни публичный Release в рамках PR #25 не собирались и не публиковались.
 - Recovery после принудительного завершения процесса и весь capture/update flow требуют отдельной проверки на Android-устройстве.
-- APK в рамках этой актуализации не собирался и не публиковался.
 
 ## Следующие этапы
 
@@ -107,8 +104,9 @@
 - Проверить anchor-chain composition против независимых прямых оценок.
 
 ### C. Проверить на устройстве
-- Только после статического аудита собрать APK из проверенного main.
-- Установить и получить свежую диагностическую сессию.
+- После успешного main CI вручную запустить signing verifier на `main`.
+- Вручную запустить `Android CI` на `main` с `publish_release=false`; скачать `NNBBot-signed-release-candidate` и установить его поверх существующего приложения без предварительного удаления.
+- Получить свежую диагностическую сессию и проверить capture, recovery, export и OBSERVE-only поведение.
 - Проверить качество кадров, время обработки, ошибки, регистрацию и экспорт.
 
 ### D. Только после доказательств
@@ -117,4 +115,4 @@
 - Построить граф проходимости и офлайн-планировщик.
 - Отдельно проектировать ограниченное управление с проверкой результата.
 
-**Не переходить к этапам D, пока A–C не завершены и не подтверждены измерениями.**
+Публичный Release публиковать только после прохождения pre-publication Gates 1–3 и 5 и отдельного согласия пользователя. Затем проверить in-app update (Gate 4). Не переходить к этапам D, пока A–C не завершены и не подтверждены измерениями.

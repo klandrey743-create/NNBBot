@@ -60,14 +60,14 @@ jobs:
           fi
 
   build-apk:
-    # Publishing a release is intentionally available only through an explicit
-    # manual workflow_dispatch on main; ordinary pushes can never publish APKs. 
+    # Manual dispatch on main creates a signed candidate artifact by default.
+    # It does not publish a GitHub Release.
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
-    name: Signed production release APK (manual run after user approval)
+    name: Signed APK candidate (manual run on main)
     needs: quality
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
 

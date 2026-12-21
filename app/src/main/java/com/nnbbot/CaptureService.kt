@@ -86,6 +86,8 @@ class CaptureService : Service() {
             DiagnosticStore.event("capture_start_ignored", mapOf("reason" to "already_active"))
             return
         }
+        // A new capture session must never inherit ORB descriptors or a transform anchor.
+        MinimapPairwiseRegistrar.reset()
         DiagnosticStore.clearCurrentSession()
         finalizing = false
         releasing = false
@@ -215,6 +217,8 @@ class CaptureService : Service() {
     private fun pauseCapture() {
         if (projection == null || finalizing || paused) return
         paused = true
+        // Frames skipped while paused cannot be treated as a continuous registration edge.
+        MinimapPairwiseRegistrar.reset()
         healthMonitor.pause(SystemClock.elapsedRealtime())
         getSharedPreferences("runtime", MODE_PRIVATE).edit()
             .putBoolean("capture_paused", true).putString("capture_health", "PAUSED").apply()
@@ -512,6 +516,7 @@ class CaptureService : Service() {
 
     private fun releaseResources() {
         if (releasing) return
+        MinimapPairwiseRegistrar.reset()
         releasing = true
         try {
             watchdogHandler.removeCallbacks(watchdog)

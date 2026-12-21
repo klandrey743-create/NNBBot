@@ -225,8 +225,8 @@ jobs:
               raise SystemExit("Package ID differs from the latest published update manifest.")
           if current_package != "com.nbbot.debug":
               raise SystemExit(f"Unexpected release package ID: {current_package}")
-          if type(previous_manifest.get("versionCode")) is not int or previous_manifest["versionCode"] <= 0:
-              raise SystemExit("Latest update manifest versionCode must be a positive integer.")
+          if type(previous_manifest.get("versionCode")) is not int or not (1 <= previous_manifest["versionCode"] <= 2147483647):
+              raise SystemExit("Latest update manifest versionCode must be a positive Android integer.")
           if not isinstance(previous_manifest.get("versionName"), str) or not previous_manifest["versionName"].strip():
               raise SystemExit("Latest update manifest versionName is missing.")
           if not re.fullmatch(r"[0-9a-fA-F]{64}", str(previous_manifest.get("sha256", ""))):

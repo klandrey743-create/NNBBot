@@ -21,19 +21,15 @@ internal object Rgba8888BufferPacker {
         if (width <= 0 || height <= 0 || pixelStride != BYTES_PER_PIXEL) return null
 
         val rowBytesLong = width.toLong() * BYTES_PER_PIXEL
-        val packedBytesLong = rowBytesLong * height.toLong()
-        val requiredSourceBytes = (height - 1L) * rowStride.toLong() + rowBytesLong
-        if (rowStride.toLong() < rowBytesLong ||
-            rowBytesLong > Int.MAX_VALUE ||
-            packedBytesLong > Int.MAX_VALUE ||
-            requiredSourceBytes < 0L ||
-            requiredSourceBytes > buffer.remaining().toLong()
-        ) {
-            return null
-        }
-
+        if (rowBytesLong > Int.MAX_VALUE || rowStride.toLong() < rowBytesLong) return null
         val rowBytes = rowBytesLong.toInt()
-        val packed = ByteArray(packedBytesLong.toInt())
+        if (height.toLong() > Int.MAX_VALUE.toLong() / rowBytes.toLong()) return null
+
+        val packedSize = rowBytes * height
+        val requiredSourceBytes = (height - 1L) * rowStride.toLong() + rowBytesLong
+        if (requiredSourceBytes < 0L || requiredSourceBytes > buffer.remaining().toLong()) return null
+
+        val packed = ByteArray(packedSize)
         val source = buffer.slice()
         for (row in 0 until height) {
             val sourceOffset = row.toLong() * rowStride.toLong()

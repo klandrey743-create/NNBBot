@@ -13,7 +13,7 @@
 
 - `main` остаётся на commit `c3dfa6698bbbec08efd16dee90c145d728300338` после PR #24.
 - PR #25 содержит более широкий пакет: непубликующий verifier текущего signing bundle; PKCS12 как единый формат основного и проверочного workflow; удаление ненужного AccessibilityService и gesture dispatch; candidate-only map summary schema 2; исправления release/device документации.
-- Предыдущий verifier-only head PR #25 прошёл CI run #347. Расширенный head проходит новый CI; актуальный run и SHA смотри в PR #25. До завершения свежего CI не считать расширенный пакет проверенным.
+- Предыдущий verifier-only head PR #25 прошёл CI run #347. Расширенный head выявил устаревшую semantic assertion; исправление внесено. Актуальный CI статус и SHA смотри в PR #25. Не считать пакет проверенным до успешного свежего CI.
 - Release job на PR пропускается. APK не собирался и не публиковался.
 - Исторический release `build-222-1` подписан постоянным ключом; signer SHA-256 зафиксирован в `PERMANENT_SIGNING_AND_IN_APP_UPDATES.md`. Не создавать новый ключ и не выполнять миграцию без доказанного mismatch.
 - Текущий GitHub secret ещё не сопоставлен с опубликованным APK: verifier необходимо вручную запустить на `main` после merge PR #25.

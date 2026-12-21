@@ -34,7 +34,7 @@ class CaptureService : Service() {
     private var captureThread: HandlerThread? = null
     private var captureHandler: Handler? = null
     private var projectionCallback: MediaProjection.Callback? = null
-    private var lastFrameAt = 0L
+    @Volatile private var lastFrameAt = 0L
     private var lastHeartbeatAt = 0L
     private var captureWidth = 0
     private var captureHeight = 0

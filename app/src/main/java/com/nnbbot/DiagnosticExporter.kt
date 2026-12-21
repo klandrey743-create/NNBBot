@@ -134,24 +134,27 @@ object DiagnosticExporter {
                         "transform_2x3", "pairwise_correspondences_sample", "pairwise_correspondences_sample_columns",
                         "inlier_count", "inlier_ratio", "median_reprojection_error_px", "scale",
                         "rotation_degrees", "translation_x_px", "translation_y_px",
-                        "inlier_grid_cell_count", "inlier_grid_column_count", "inlier_grid_row_count"
+                        "inlier_grid_cell_count", "inlier_grid_column_count", "inlier_grid_row_count",
+                        "anchor_chain_audit"
                     )
                     fields.forEach { key ->
                         if (registration.has(key) && !registration.isNull(key)) {
-                            record[key] = if (key == "transform_2x3") {
-                                val matrix = registration.optJSONArray(key)
-                                if (matrix == null) registration.get(key) else {
-                                    (0 until matrix.length()).map { rowIndex ->
-                                        val row = matrix.optJSONArray(rowIndex)
-                                        if (row == null) emptyList<Double>() else {
-                                            (0 until row.length()).map { columnIndex ->
-                                                row.optDouble(columnIndex, Double.NaN)
+                            record[key] = when (key) {
+                                "transform_2x3" -> {
+                                    val matrix = registration.optJSONArray(key)
+                                    if (matrix == null) registration.get(key) else {
+                                        (0 until matrix.length()).map { rowIndex ->
+                                            val row = matrix.optJSONArray(rowIndex)
+                                            if (row == null) emptyList<Double>() else {
+                                                (0 until row.length()).map { columnIndex ->
+                                                    row.optDouble(columnIndex, Double.NaN)
+                                                }
                                             }
                                         }
                                     }
                                 }
-                            } else {
-                                registration.get(key)
+                                "anchor_chain_audit" -> registration.optJSONObject(key)?.let { jsonObjectToMap(it) }
+                                else -> registration.get(key)
                             }
                         }
                     }
@@ -165,7 +168,7 @@ object DiagnosticExporter {
         val frameArray = JSONArray()
         frameRecords.forEach { record ->
             val json = JSONObject()
-            record.forEach { (key, value) -> json.put(key, if (value is List<*>) JSONArray(value) else value) }
+            record.forEach { (key, value) -> json.put(key, toJsonValue(value)) }
             frameArray.put(json)
         }
         val output = JSONObject()
@@ -323,6 +326,38 @@ object DiagnosticExporter {
             overview.compress(Bitmap.CompressFormat.JPEG, 82, it)
         }
         overview.recycle()
+    }
+
+    /**
+     * Keep the in-memory JSON tree typed exactly like its serialized representation.
+     * JSONObject.put stores raw Map/Collection values, so wrap them before insertion.
+     */
+    private fun toJsonValue(value: Any?): Any? = when (value) {
+        is JSONObject, is JSONArray -> value
+        is Map<*, *> -> JSONObject(value)
+        is Collection<*> -> JSONArray(value)
+        else -> value
+    }
+
+    private fun jsonObjectToMap(value: JSONObject): Map<String, Any?> {
+        val result = linkedMapOf<String, Any?>()
+        val keys = value.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val item = value.get(key)
+            result[key] = when (item) {
+                is JSONObject -> jsonObjectToMap(item)
+                is JSONArray -> (0 until item.length()).map { index ->
+                    when (val nested = item.get(index)) {
+                        is JSONObject -> jsonObjectToMap(nested)
+                        is JSONArray -> (0 until nested.length()).map { nested.opt(it) }
+                        else -> nested
+                    }
+                }
+                else -> item
+            }
+        }
+        return result
     }
 
     private fun frameNumber(name: String): Long =

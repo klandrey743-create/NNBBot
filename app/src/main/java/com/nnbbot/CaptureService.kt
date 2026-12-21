@@ -86,6 +86,8 @@ class CaptureService : Service() {
             DiagnosticStore.event("capture_start_ignored", mapOf("reason" to "already_active"))
             return
         }
+        // A new capture session must never inherit ORB descriptors or a transform anchor.
+        MinimapPairwiseRegistrar.reset()
         DiagnosticStore.clearCurrentSession()
         finalizing = false
         releasing = false
@@ -206,7 +208,7 @@ class CaptureService : Service() {
                 DiagnosticExporter.export(this)
             } else null
             if (sessionDirectory != null) storeSessionState(SESSION_STATE_READY, sessionDirectory)
-            else storeSessionState(SESSION_STATE_FAILED)
+            else storeSessionState(SESSION_STATE_FAILED, DiagnosticStore.currentDirectory())
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -215,6 +217,8 @@ class CaptureService : Service() {
     private fun pauseCapture() {
         if (projection == null || finalizing || paused) return
         paused = true
+        // Queue the reset behind any in-flight frame on the capture thread.
+        resetMinimapRegistrationOnCaptureThread()
         healthMonitor.pause(SystemClock.elapsedRealtime())
         getSharedPreferences("runtime", MODE_PRIVATE).edit()
             .putBoolean("capture_paused", true).putString("capture_health", "PAUSED").apply()
@@ -224,7 +228,8 @@ class CaptureService : Service() {
     private fun resumeCapture() {
         if (projection == null || finalizing || !paused) return
         val now = SystemClock.elapsedRealtime()
-        paused = false
+        // Keep capture paused until the reset runs after any already-queued callbacks.
+        resetMinimapRegistrationOnCaptureThread { paused = false }
         lastFrameAt = 0L
         healthMonitor.resume(now)
         getSharedPreferences("runtime", MODE_PRIVATE).edit()
@@ -254,6 +259,7 @@ class CaptureService : Service() {
                 pausedImagesSkipped.incrementAndGet()
                 return
             }
+            if (finalizing || releasing) return
             val now = SystemClock.elapsedRealtime()
             if (now - lastFrameAt < FRAME_INTERVAL_MS) {
                 intervalDrops.incrementAndGet()
@@ -442,14 +448,21 @@ class CaptureService : Service() {
         watchdogHandler.removeCallbacks(watchdog)
         val now = SystemClock.elapsedRealtime()
         val summary = healthMonitor.stop(now)
+
+        // Stop accepting callbacks and wait for the capture thread to finish its current
+        // frame before counting files or generating the export/manifest.
+        val captureThreadDrained = releaseResources()
         val expectedFrames = if (summary.activeDurationMs > 0L)
             ceil(summary.activeDurationMs.toDouble() / FRAME_INTERVAL_MS.toDouble()).toLong() else 0L
         val minimumExpectedFrames = if (summary.activeDurationMs > 0L)
             ceil(summary.activeDurationMs.toDouble() / (FRAME_INTERVAL_MS * 1.5)).toLong().coerceAtLeast(1L) else 0L
         val saved = framesSaved.get()
+        val analyzed = framesAnalyzed.get()
         val coverage = if (expectedFrames > 0L) (saved.toDouble() / expectedFrames.toDouble()).coerceAtMost(1.0) else 0.0
         val systemStopped = reason == "media_projection_stopped_by_system" || reason == "virtual_display_stopped_by_system"
-        val complete = saved > 0L && saved >= minimumExpectedFrames && !summary.stalled && stallsDetected.get() == 0L && !systemStopped
+        val complete = saved > 0L && saved >= minimumExpectedFrames &&
+            analyzed >= minimumExpectedFrames && !summary.stalled &&
+            stallsDetected.get() == 0L && !systemStopped && captureThreadDrained
 
         getSharedPreferences("runtime", MODE_PRIVATE).edit()
             .putBoolean("capture_active", false).putBoolean("capture_paused", false)
@@ -473,7 +486,7 @@ class CaptureService : Service() {
             "processing_drops" to processingDrops.get(),
             "interval_drops" to intervalDrops.get(),
             "frames_saved" to saved,
-            "frames_analyzed" to framesAnalyzed.get(),
+            "frames_analyzed" to analyzed,
             "bitmap_conversion_failures" to bitmapConversionFailures.get(),
             "frame_save_failures" to frameSaveFailures.get(),
             "processing_errors" to processingErrors.get(),
@@ -483,13 +496,17 @@ class CaptureService : Service() {
             "frame_coverage_ratio" to coverage,
             "last_saved_frame_age_ms" to summary.lastFrameAgeMs,
             "stall_detected_at_stop" to summary.stalled,
+            "capture_thread_drained" to captureThreadDrained,
             "capture_complete" to complete
         ))
-        DiagnosticStore.event("capture_stop_requested", mapOf("reason" to reason))
-        releaseResources()
+        DiagnosticStore.event("capture_stop_requested", mapOf(
+            "reason" to reason,
+            "capture_thread_drained" to captureThreadDrained
+        ))
 
         if (finalize) {
-            val sessionDirectory = DiagnosticExporter.export(this)
+            // Do not export a potentially changing directory if a callback did not drain.
+            val sessionDirectory = if (captureThreadDrained) DiagnosticExporter.export(this) else null
             if (sessionDirectory != null) storeSessionState(SESSION_STATE_READY, sessionDirectory)
             else storeSessionState(SESSION_STATE_FAILED)
         }
@@ -510,16 +527,27 @@ class CaptureService : Service() {
             .putString("capture_health", value).apply()
     }
 
-    private fun releaseResources() {
-        if (releasing) return
+    private fun resetMinimapRegistrationOnCaptureThread(afterReset: (() -> Unit)? = null) {
+        val reset = Runnable {
+            MinimapPairwiseRegistrar.reset()
+            afterReset?.invoke()
+        }
+        val handler = captureHandler
+        if (handler == null || !handler.post(reset)) reset.run()
+    }
+
+    private fun releaseResources(): Boolean {
+        if (releasing) return false
         releasing = true
+        // Queue reset behind the active callback, then drain the handler before export.
+        resetMinimapRegistrationOnCaptureThread()
+        var drained = true
         try {
             watchdogHandler.removeCallbacks(watchdog)
             try { display?.release() } catch (_: Throwable) {}
             display = null
-            try { reader?.setOnImageAvailableListener(null, null) } catch (_: Throwable) {}
-            try { reader?.close() } catch (_: Throwable) {}
-            reader = null
+            val oldReader = reader
+            try { oldReader?.setOnImageAvailableListener(null, null) } catch (_: Throwable) {}
             val oldProjection = projection
             projection = null
             val callback = projectionCallback
@@ -528,9 +556,27 @@ class CaptureService : Service() {
                 try { oldProjection.unregisterCallback(callback) } catch (_: Throwable) {}
             }
             try { oldProjection?.stop() } catch (_: Throwable) {}
-            captureThread?.quitSafely()
-            captureThread = null
-            captureHandler = null
+            val oldCaptureThread = captureThread
+            oldCaptureThread?.quitSafely()
+            if (oldCaptureThread != null && Thread.currentThread() !== oldCaptureThread) {
+                try {
+                    // Keep the main-thread stop path below Android's input-dispatch timeout.
+                    oldCaptureThread.join(2_000L)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    drained = false
+                }
+                if (oldCaptureThread.isAlive) drained = false
+            }
+            try { oldReader?.close() } catch (_: Throwable) {}
+            reader = null
+            if (drained) {
+                captureThread = null
+                captureHandler = null
+                MinimapPairwiseRegistrar.reset()
+            }
+            if (processing.get()) drained = false
+            return drained
         } finally {
             releasing = false
         }

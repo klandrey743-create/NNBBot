@@ -58,29 +58,45 @@ class MinimapAnchorChainStateTest {
         assertEquals(0.0, comparison["rms_disagreement_px"] as Double, 1e-9)
     }
 
-    @Test fun discontinuousEdgeTerminatesChainWithoutBridgingGap() {
+    @Test fun discontinuousEdgeReanchorsAtCurrentFrameAndNextEdgeContinues() {
         val state = MinimapAnchorChainState()
         state.begin("frame-1", 259, 258)
         state.acceptEdge("frame-1", "frame-2", translation(1.0, 0.0), 259, 258)
-        val result = state.acceptEdge("frame-9", "frame-10", translation(1.0, 0.0), 259, 258)
-        assertEquals("chain_unavailable", result["status"])
-        assertEquals("DISCONTINUOUS_OR_INVALID_EDGE", result["reason"])
-        assertFalse(result["world_map_ready"] as Boolean)
+        val reanchored = state.acceptEdge("frame-9", "frame-10", translation(1.0, 0.0), 259, 258)
+        assertEquals("chain_reanchored", reanchored["status"])
+        assertEquals("DISCONTINUOUS_OR_INVALID_EDGE", reanchored["reason"])
+        assertEquals("frame-10", reanchored["anchor_frame"])
+        assertEquals(0, reanchored["edge_count"])
+        @Suppress("UNCHECKED_CAST")
+        val unavailable = reanchored["direct_comparison"] as Map<String, Any?>
+        assertEquals("comparison_unavailable", unavailable["status"])
+        assertEquals("CHAIN_REANCHORED", unavailable["reason"])
+        assertEquals("DISCONTINUOUS_OR_INVALID_EDGE", unavailable["reanchor_reason"])
+        val next = state.acceptEdge("frame-10", "frame-11", translation(2.0, 0.0), 259, 258)
+        assertEquals("chain_continues", next["status"])
+        assertEquals(1, next["edge_count"])
+        assertEquals("frame-11", next["last_frame"])
+        assertFalse(next["world_map_ready"] as Boolean)
     }
 
-    @Test fun dimensionChangeTerminatesChain() {
+    @Test fun dimensionChangeReanchorsAtCurrentFrame() {
         val state = MinimapAnchorChainState()
         state.begin("frame-1", 259, 258)
         val result = state.acceptEdge("frame-1", "frame-2", translation(1.0, 0.0), 300, 258)
+        assertEquals("chain_reanchored", result["status"])
         assertEquals("VIEWPORT_DIMENSIONS_CHANGED", result["reason"])
+        assertEquals("frame-2", result["anchor_frame"])
     }
 
-    @Test fun resetRequiresNewAnchor() {
+    @Test fun resetReanchorsAtFirstValidEdgeTarget() {
         val state = MinimapAnchorChainState()
         state.begin("frame-1", 259, 258)
         state.reset()
-        val result = state.acceptEdge("frame-1", "frame-2", translation(1.0, 0.0), 259, 258)
-        assertEquals("CHAIN_NOT_INITIALIZED", result["reason"])
-        assertTrue(result.containsKey("world_map_merge_allowed"))
+        val reanchored = state.acceptEdge("frame-1", "frame-2", translation(1.0, 0.0), 259, 258)
+        assertEquals("chain_reanchored", reanchored["status"])
+        assertEquals("CHAIN_NOT_INITIALIZED", reanchored["reason"])
+        val next = state.acceptEdge("frame-2", "frame-3", translation(1.0, 0.0), 259, 258)
+        assertEquals("chain_continues", next["status"])
+        assertTrue(next.containsKey("world_map_merge_allowed"))
     }
 }

@@ -258,9 +258,9 @@ object MinimapPairwiseRegistrar {
                     )
                 } else null
                 val chainAudit = if (decision.acceptedForDiagnostics &&
-                    !sourceFrameName.isNullOrBlank() && !currentFrameName.isNullOrBlank()
+                    !currentFrameName.isNullOrBlank()
                 ) {
-                    anchorChainState.acceptEdge(
+                    val audit = anchorChainState.acceptEdge(
                         sourceFrameName,
                         currentFrameName,
                         MinimapTransformChainAudit.Affine2x3(a, -b, tx, b, a, ty),
@@ -268,8 +268,14 @@ object MinimapPairwiseRegistrar {
                         gray.rows(),
                         directTransform
                     )
+                    if (audit["status"] == "chain_reanchored") {
+                        // Keep the descriptor anchor synchronized with the transform-chain anchor.
+                        setAnchor(currentPoints, descriptors, currentFrameName)
+                    }
+                    audit
                 } else {
                     anchorChainState.reset()
+                    setAnchor(currentPoints, descriptors, currentFrameName)
                     anchorChainState.begin(currentFrameName, gray.cols(), gray.rows())
                 }
                 val result = mapOf(

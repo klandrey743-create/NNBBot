@@ -55,12 +55,24 @@ class MinimapRegistrationSessionAuditTest {
                         "reason" to "DIRECT_ANCHOR_REGISTRATION_UNAVAILABLE"
                     )
                 )
+            ),
+            mapOf<String, Any?>(
+                "status" to "registration_candidate",
+                "anchor_chain_audit" to mapOf(
+                    "status" to "chain_reanchored",
+                    "direct_comparison" to mapOf(
+                        "status" to "comparison_unavailable",
+                        "reason" to "CHAIN_REANCHORED_AFTER_DISCONTINUITY"
+                    )
+                )
             )
         )
         val result = MinimapRegistrationSessionAudit.summarize(frames)
         val summary = result["anchor_chain_comparison_summary"] as Map<*, *>
         assertEquals(1, summary["comparison_available_count"])
-        assertEquals(1, summary["comparison_unavailable_count"])
+        assertEquals(2, summary["comparison_unavailable_count"])
+        assertEquals(3, summary["frame_count_with_anchor_chain_audit"])
+        assertEquals(1, (summary["chain_status_counts"] as Map<*, *>)["chain_reanchored"])
         assertEquals(true, summary["independent_anchor_comparison_available"])
         val metrics = summary["comparison_metric_summary"] as Map<*, *>
         val rms = metrics["rms_disagreement_px"] as Map<*, *>

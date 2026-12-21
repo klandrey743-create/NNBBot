@@ -34,3 +34,12 @@ Initial conservative thresholds are absolute normalized-fraction deltas: 0.08 fo
 ## Tests
 
 Unit tests cover baseline warm-up, stable chrome, dimension changes, feature changes, invalid/missing evidence, and fail-closed reset behavior. Passing unit tests proves deterministic classifier behavior, not real-world classification accuracy.
+
+
+## Viewport geometry continuity evidence
+
+`MinimapViewportContentClassifier` compares the extracted 48x48 candidate-geometry mask between consecutive confirmed minimap frames. It reports a stable pattern only when the overlap, centroid, and bounding-extent checks all pass. A translation, changed extent (possible zoom), or changed shape is reported as changed geometry. Invalid or sparse masks clear the baseline and return UNKNOWN.
+
+This is intentionally a diagnostic signal, not a map identity classifier. Two different floors can share similar room geometry, and newly revealed rooms can change the mask. It is therefore not used to authorize registration or merging. The evidence is emitted alongside the existing registration diagnostics; the registration quality gate remains fail-closed. The classifier's thresholds are conservative initial values and must be calibrated against labelled real captures before any future integration.
+
+The 2026-12-18 screen recording demonstrates why frame/chrome alone is insufficient: the outer minimap frame remains stable while the inner map geometry changes substantially, including later map layouts. Neither classifier can yet prove same-floor identity or global coordinates.

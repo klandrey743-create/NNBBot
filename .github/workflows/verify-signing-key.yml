@@ -2,6 +2,12 @@ name: Verify existing Android release signing key
 
 on:
   workflow_dispatch:
+  # Re-run the read-only key continuity check when this verifier definition changes.
+  # This is a narrow bootstrap trigger; it does not build an APK or publish a release.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/verify-signing-key.yml'
 
 permissions:
   contents: read

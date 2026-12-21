@@ -85,7 +85,7 @@
 - PR #21, #23 и #24 merged в `main`; PR #21 содержит capture lifecycle, worker gate, RGBA packing, atomic frame commit и fail-closed display-mode evidence.
 - CI после PR #24 прошёл; сборка/публикация Release APK не запускалась.
 - Первоначальный verifier-only head PR #25 прошёл Unit Tests и Lint в run #347. Расширенный PR выявил одну устаревшую semantic assertion; её исправили. Актуальный CI статус смотри в PR #25.
-- PR #25 добавляет непубликующий verifier signing bundle, единый PKCS12 контракт, удаление AccessibilityService/gesture path, map summary schema 2 и дополнительные тесты.
+- PR #25 добавляет непубликующий verifier signing bundle, единый PKCS12 контракт, удаление AccessibilityService/gesture path, map summary schema 2, дополнительные тесты и signed candidate artifact по умолчанию; публикация вынесена в отдельный job и требует `publish_release=true`.
 - У PR #25 нет права автоматически публиковать APK: release job пропускается на PR.
 - Проверка текущего секрета ещё не выполнена; её можно запускать только вручную на `main`.
 - Recovery после принудительного завершения процесса и весь capture/update flow требуют отдельной проверки на Android-устройстве.

@@ -2,9 +2,9 @@
 
 **Дата актуализации:** 21 декабря 2026  
 **Основная ветка:** `main`  
-**Последний merged PR:** [#25 — OBSERVE-only safety and gated release workflow](https://github.com/klandrey743-create/NNBBot/pull/25)  
-**Текущая ветка:** `main`; PR #25 уже включён в неё.  
-**Проверка после merge:** PR CI run [#391](https://github.com/klandrey743-create/NNBBot/actions/runs/50754275739) и main CI run [#398](https://github.com/klandrey743-create/NNBBot/actions/runs/50754839689) завершились успешно; в main run прошли Unit Tests, Lint, Python heredoc syntax и OBSERVE-only source guard.
+**Последний merged PR:** [#26 — offline minimap validation evidence](https://github.com/klandrey743-create/NNBBot/pull/26)  
+**Текущая основная ветка:** `main`. Незавершённая работа PR #27 находится в `feat/minimap-geometry-overlap-audit` и ещё не объединена.  
+**Проверки после merge:** main CI run [#398](https://github.com/klandrey743-create/NNBBot/actions/runs/50754839689) прошёл; после PR #26 main CI run [#404](https://github.com/klandrey743-create/NNBBot/actions/runs/50760549261) также прошёл Unit Tests, Lint, Python heredoc syntax и OBSERVE-only source guard. PR #26 merged.
 **Режим приложения:** OBSERVE-only
 
 > PR #25 уже объединён в main. Успешный CI подтверждает только те проверки, которые реально выполнялись; он не подтверждает корректность распознавания и жизненного цикла на реальном устройстве.
@@ -60,6 +60,15 @@
 - PR #20 исправил экспорт вложенных структур JSON и синхронизацию descriptor anchor при reanchor; сброс регистратора привязан к жизненному циклу capture.
 - Сопоставление остаётся диагностическим: оно не обновляет глобальную карту и не возвращает навигационные координаты.
 
+### Диагностика пересечения геометрии (PR #27, отдельная ветка)
+
+- Добавлен `MinimapGeometryOverlapDiagnostic`: прямое сравнение последовательных подтверждённых 48×48 candidate masks.
+- Вычисляются IoU, smaller-mask containment, Dice, отношение площадей, counts пересечения/объединения/разности и расстояние центроидов.
+- Сравнение не компенсирует pan/zoom и не имеет порогов принятия. ORB rejection не подавляет геометрические метрики.
+- Состояние сбрасывается на границах capture lifecycle и при неподтверждённой/некорректной геометрии.
+- На feature branch диагностический объект подключён к `MinimapAnalyzer`; метрики сохраняются в per-frame JSON schema 7 и в `registration_audit.json`.
+- Android CI run #418 прошёл Unit Tests, Android Lint, workflow Python syntax и OBSERVE-only source guard на актуальном head `6783aad5380caf2b5bacc21bdd779773614c262e`. PR #27 остаётся открытым и не объединённым. Геометрическая карта и ORB quality gate не изменяются.
+
 ## Критические ограничения
 
 1. **Режим экрана не классифицируется независимо.** Registrar передаёт `displayModeEvidenceAvailable=false`; quality gate возвращает `DISPLAY_MODE_UNVERIFIED`. Поэтому pairwise registration остаётся fail-closed и не принимает пары до реализации и проверки независимого классификатора.
@@ -81,6 +90,9 @@
 
 ## Проверки
 
+- Текущая feature-ветка PR #27: CI run #418 — SUCCESS (Unit Tests, Lint, Python workflow syntax, OBSERVE-only source guard). PR #27 открыт, не merged; независимого review пока нет.
+- PR #26 объединён; main CI run #404 прошёл Unit Tests, Lint, workflow Python syntax и OBSERVE-only guard.
+- PR #27 содержит текущую диагностическую доработку; она ещё не объединена, а её полный CI должен завершиться до рассмотрения merge.
 - PR #21, #23, #24 и #25 merged в `main`. PR #21 содержит capture lifecycle, worker gate, RGBA packing, atomic frame commit и fail-closed display-mode evidence.
 - PR #25 добавил непубликующий verifier signing bundle, единый PKCS12 контракт, удаление AccessibilityService/gesture path, map summary schema 2, проверки inline Python и signed candidate artifact по умолчанию; публикация вынесена в отдельный job и требует `publish_release=true`.
 - PR CI run #391 и main CI run #398 прошли Unit Tests, Lint, синтаксическую проверку Python heredoc в workflows и OBSERVE-only source guard. В main run jobs сборки APK и публикации были штатно пропущены.

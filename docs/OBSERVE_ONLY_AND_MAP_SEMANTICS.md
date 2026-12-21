@@ -40,6 +40,12 @@ State encoding:
 
 The deprecated `occupied_cells` alias was removed because candidate geometry must not be described as occupancy. Consumers must use `candidate_cells` and the explicit `semantic_result`.
 
+## Geometry-overlap metrics are not map registration
+
+The optional per-frame `geometry_overlap_audit` compares two candidate masks directly on the same normalized grid. It is descriptive only: it has no acceptance thresholds, does not estimate a transform, and cannot establish that two frames depict the same level or world location. A high overlap is not permission to merge maps; a low overlap can be caused by pan, zoom, or partial visibility.
+
+The comparator resets when the minimap or geometry is unconfirmed, the mask is invalid/empty, capture lifecycle breaks, or viewport grid dimensions change. Its values are included for diagnostics only. They do not update map memory, screen-mode evidence, ORB quality-gate decisions, or gameplay behavior.
+
 ## Conditions for future changes
 
 Do not enable any of the following as part of routine cleanup or release preparation:
@@ -54,4 +60,4 @@ Any proposal to leave OBSERVE mode requires a separate design review, labelled t
 
 ## Diagnostic JSON versioning
 
-The nested map summary has its own `schema_version: 2`. The surrounding `DiagnosticVisualizer` details document uses `schema_version: 6`. These are separate versioned contracts: changing the map summary does not make the top-level diagnostic version interchangeable with the map schema version.
+The nested map summary has its own `schema_version: 2`. The surrounding `DiagnosticVisualizer` details document uses `schema_version: 7` on the geometry-overlap feature branch. These are separate versioned contracts: changing the map summary does not make the top-level diagnostic version interchangeable with the map schema version. The new optional `geometry_overlap_audit` is diagnostic-only and does not change map semantics.

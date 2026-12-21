@@ -37,7 +37,7 @@ object MinimapAnalyzer {
             false
         }
         if (!openCvAvailable) {
-            MinimapPairwiseRegistrar.reset()
+            resetTemporalRegistrationState()
             return mapOf(
                 "status" to "opencv_unavailable",
                 "map_presence" to MinimapPresence.UNKNOWN.name,
@@ -82,7 +82,7 @@ object MinimapAnalyzer {
             if (presence.presence != MinimapPresence.PRESENT ||
                 presence.confidence < MinimapPresenceClassifier.MIN_ACCEPT_CONFIDENCE
             ) {
-                MinimapPairwiseRegistrar.reset()
+                resetTemporalRegistrationState()
                 return common + ("status" to if (presence.presence == MinimapPresence.ABSENT) {
                     "map_not_present"
                 } else {
@@ -110,6 +110,11 @@ object MinimapAnalyzer {
                 Core.inRange(contentRegion, Scalar(18.0, 90.0, 100.0), Scalar(38.0, 255.0, 255.0), yellow)
                 val area = (contentWidth * contentHeight).toDouble().coerceAtLeast(1.0)
                 val geometry = MinimapGeometryExtractor.extract(contentRegion)
+                val geometryOverlapAudit = MinimapGeometryOverlapDiagnostic.observe(
+                    sourceFrameName,
+                    geometry["status"] as? String,
+                    geometry["explored_mask_rows"]
+                )
                 Core.extractChannel(contentRegion, registrationGray, 2)
                 val registration = MinimapPairwiseRegistrar.observe(registrationGray, sourceFrameName)
                 return common + mapOf(
@@ -123,6 +128,7 @@ object MinimapAnalyzer {
                     "cyan_components" to components(cyan),
                     "yellow_components" to components(yellow),
                     "registration" to registration,
+                    "geometry_overlap_audit" to geometryOverlapAudit,
                     "geometry" to geometry,
                     "semantic_result" to (geometry["semantic_result"] ?: "UNVERIFIED")
                 )
@@ -130,7 +136,7 @@ object MinimapAnalyzer {
                 registrationGray.release(); red.release(); redLow.release(); redHigh.release(); cyan.release(); yellow.release(); contentRegion.release()
             }
         } catch (t: Throwable) {
-            MinimapPairwiseRegistrar.reset()
+            resetTemporalRegistrationState()
             return mapOf(
                 "status" to "analysis_error",
                 "error" to t.javaClass.simpleName,
@@ -140,6 +146,14 @@ object MinimapAnalyzer {
         } finally {
             region?.release()
             rgba.release(); rgb.release(); hsv.release()
+        }
+    }
+
+    private fun resetTemporalRegistrationState() {
+        try {
+            MinimapPairwiseRegistrar.reset()
+        } finally {
+            MinimapGeometryOverlapDiagnostic.reset()
         }
     }
 

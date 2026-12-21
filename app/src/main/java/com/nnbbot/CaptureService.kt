@@ -133,7 +133,7 @@ class CaptureService : Service() {
         }
         try {
             // A new capture session must never inherit ORB descriptors or a transform anchor.
-            MinimapPairwiseRegistrar.reset()
+            resetMinimapAnalysisState()
             DiagnosticStore.clearCurrentSession()
             finalizing = false
             releasing = false
@@ -260,7 +260,7 @@ class CaptureService : Service() {
         if (projection == null || finalizing || paused) return
         paused = true
         // Queue the reset behind any in-flight frame on the capture thread.
-        resetMinimapRegistrationOnCaptureThread()
+        resetMinimapStateOnCaptureThread()
         healthMonitor.pause(SystemClock.elapsedRealtime())
         getSharedPreferences("runtime", MODE_PRIVATE).edit()
             .putBoolean("capture_paused", true).putString("capture_health", "PAUSED").apply()
@@ -271,7 +271,7 @@ class CaptureService : Service() {
         if (projection == null || finalizing || !paused) return
         val now = SystemClock.elapsedRealtime()
         // Keep capture paused until the reset runs after any already-queued callbacks.
-        resetMinimapRegistrationOnCaptureThread { paused = false }
+        resetMinimapStateOnCaptureThread { paused = false }
         lastFrameAt = 0L
         healthMonitor.resume(now)
         getSharedPreferences("runtime", MODE_PRIVATE).edit()
@@ -343,7 +343,7 @@ class CaptureService : Service() {
         } catch (t: Throwable) {
             processingErrors.incrementAndGet()
             // Any exception after a frame callback begins invalidates pairwise continuity.
-            try { MinimapPairwiseRegistrar.reset() } catch (_: Throwable) {}
+            try { resetMinimapAnalysisState() } catch (_: Throwable) {}
             DiagnosticStore.event("frame_processing_error", mapOf(
                 "error" to t.javaClass.simpleName, "message" to (t.message ?: "")
             ))
@@ -574,9 +574,17 @@ class CaptureService : Service() {
             .putString("capture_health", value).apply()
     }
 
-    private fun resetMinimapRegistrationOnCaptureThread(afterReset: (() -> Unit)? = null) {
-        val reset = Runnable {
+    private fun resetMinimapAnalysisState() {
+        try {
             MinimapPairwiseRegistrar.reset()
+        } finally {
+            MinimapGeometryOverlapDiagnostic.reset()
+        }
+    }
+
+    private fun resetMinimapStateOnCaptureThread(afterReset: (() -> Unit)? = null) {
+        val reset = Runnable {
+            resetMinimapAnalysisState()
             afterReset?.invoke()
         }
         val handler = captureHandler
@@ -589,7 +597,7 @@ class CaptureService : Service() {
         var drained = true
         try {
             // Queue reset behind the active callback, then drain the handler before export.
-            try { resetMinimapRegistrationOnCaptureThread() } catch (_: Throwable) { drained = false }
+            try { resetMinimapStateOnCaptureThread() } catch (_: Throwable) { drained = false }
             try { watchdogHandler.removeCallbacks(watchdog) } catch (_: Throwable) {}
             try { display?.release() } catch (_: Throwable) {}
             display = null
@@ -622,7 +630,7 @@ class CaptureService : Service() {
             if (drained) {
                 captureThread = null
                 captureHandler = null
-                try { MinimapPairwiseRegistrar.reset() } catch (_: Throwable) { drained = false }
+                try { resetMinimapAnalysisState() } catch (_: Throwable) { drained = false }
             }
             if (processing.get()) drained = false
             return drained

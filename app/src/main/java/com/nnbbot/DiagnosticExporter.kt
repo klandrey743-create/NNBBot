@@ -171,6 +171,9 @@ object DiagnosticExporter {
                             }
                         }
                     }
+                    details.optJSONObject("geometry_overlap_audit")?.let { geometryAudit ->
+                        record["geometry_overlap_audit"] = jsonObjectToMap(geometryAudit)
+                    }
                     record
                 } catch (_: Throwable) {
                     null

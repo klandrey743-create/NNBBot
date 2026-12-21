@@ -282,7 +282,7 @@ class CaptureService : Service() {
         imagesAcquired.incrementAndGet()
         if (!processing.compareAndSet(false, true)) {
             processingDrops.incrementAndGet()
-            image.close()
+            try { image.close() } catch (_: Throwable) {}
             return
         }
 
@@ -636,15 +636,17 @@ class CaptureService : Service() {
         watchdogHandler.removeCallbacks(watchdog)
         val unexpectedStop = projection != null && !finalizing
         if (unexpectedStop) {
-            DiagnosticStore.event("capture_service_destroyed_unexpectedly")
-            setInactiveHealth("SERVICE_STOPPED")
+            try { DiagnosticStore.event("capture_service_destroyed_unexpectedly") } catch (_: Throwable) {}
+            try { setInactiveHealth("SERVICE_STOPPED") } catch (_: Throwable) {}
         }
-        val captureThreadDrained = releaseResources()
+        val captureThreadDrained = try { releaseResources() } catch (_: Throwable) { false }
         if (unexpectedStop) {
-            storeSessionState(SESSION_STATE_FAILED, DiagnosticStore.currentDirectory())
+            try { storeSessionState(SESSION_STATE_FAILED, DiagnosticStore.currentDirectory()) } catch (_: Throwable) {}
             // If the callback drained, prepare a partial archive now. Otherwise the
             // next process start will retry recovery from the persisted FAILED state.
-            if (captureThreadDrained) recoverInterruptedSession(applicationContext)
+            if (captureThreadDrained) {
+                try { recoverInterruptedSession(applicationContext) } catch (_: Throwable) {}
+            }
         }
         super.onDestroy()
     }

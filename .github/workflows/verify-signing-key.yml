@@ -28,7 +28,7 @@ jobs:
 
       - name: Decode existing signing bundle (no key generation)
         env:
-          ANDROID_SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
+          ANDROID_SIGNING_BUNDLE: \${{ secrets.ANDROID_SIGNING_BUNDLE }}
         run: |
           test -n "$ANDROID_SIGNING_BUNDLE" || { echo "::error::ANDROID_SIGNING_BUNDLE is missing."; exit 1; }
           python3 - <<'PY'
@@ -44,6 +44,9 @@ jobs:
               raise SystemExit("Signing bundle is missing required fields: " + ", ".join(missing))
           if bundle["storeType"].upper() != "PKCS12":
               raise SystemExit("Unexpected keystore type; expected PKCS12.")
+          for field in ["storePassword", "keyPassword", "keyAlias", "storeType"]:
+              if any(ord(char) < 32 for char in str(bundle[field])):
+                  raise SystemExit("Signing bundle field contains a control character: " + field)
 
           key_path = Path(os.environ["RUNNER_TEMP"]) / "nnbbot-existing-release.p12"
           key_path.write_bytes(base64.b64decode(bundle["keystoreBase64"], validate=True))
@@ -54,7 +57,7 @@ jobs:
               "NNBBOT_VERIFY_STORE_PASSWORD": bundle["storePassword"],
               "NNBBOT_VERIFY_KEY_PASSWORD": bundle["keyPassword"],
               "NNBBOT_VERIFY_KEY_ALIAS": bundle["keyAlias"],
-              "NNBBOT_VERIFY_STORE_TYPE": bundle["storeType"],
+              "NNBBOT_VERIFY_STORE_TYPE": "PKCS12",
           }
           with open(os.environ["GITHUB_ENV"], "a") as env_file:
               for key, value in values.items():
@@ -62,11 +65,12 @@ jobs:
                   env_file.write(f"{key}={value}\n")
           PY
 
-      - name: Verify existing key matches latest published APK
+      - name: Verify stored key against latest published APK and manifest
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: \${{ github.token }}
         run: |
           python3 - <<'PY'
+          import hashlib
           import json
           import os
           import re
@@ -75,14 +79,30 @@ jobs:
           from pathlib import Path
 
           repo = "klandrey743-create/NNBBot"
-          temp_apk = Path(os.environ["RUNNER_TEMP"]) / "latest-published-NNBBot.apk"
+          temp_dir = Path(os.environ["RUNNER_TEMP"])
+          temp_apk = temp_dir / "latest-published-NNBBot.apk"
+          temp_manifest = temp_dir / "latest-published-NNBBot-update.json"
           build_tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0"
           apksigner = build_tools / "apksigner"
+          aapt = build_tools / "aapt"
 
           def command(args, env=None):
               return subprocess.run(args, check=True, capture_output=True, text=True, env=env).stdout
 
-          def sha256_from_apksigner(path):
+          def download(url, destination):
+              request = urllib.request.Request(url, headers={"User-Agent": "NNBBot-signing-key-verifier"})
+              with urllib.request.urlopen(request, timeout=90) as response, destination.open("wb") as output:
+                  while chunk := response.read(1024 * 1024):
+                      output.write(chunk)
+
+          def package_and_version(path):
+              output = command([str(aapt), "dump", "badging", str(path)])
+              match = re.search(r"^package: name='([^']+)' versionCode='([0-9]+)'", output, re.MULTILINE)
+              if not match:
+                  raise SystemExit("Could not read package ID and versionCode from the published APK.")
+              return match.group(1), int(match.group(2))
+
+          def apk_signer_digest(path):
               output = command([str(apksigner), "verify", "--verbose", "--print-certs", str(path)])
               match = re.search(r"certificate SHA-256 digest: ([0-9a-fA-F]{64})", output)
               if not match:
@@ -95,18 +115,18 @@ jobs:
           key_output = command([
               "keytool", "-list", "-v",
               "-keystore", os.environ["NNBBOT_VERIFY_KEYSTORE"],
-              "-storetype", os.environ["NNBBOT_VERIFY_STORE_TYPE"],
+              "-storetype", "PKCS12",
               "-storepass:env", "NNBBOT_STORE_PASSWORD",
               "-alias", os.environ["NNBBOT_VERIFY_KEY_ALIAS"],
           ], env=key_env)
           if "Entry type: PrivateKeyEntry" not in key_output:
               raise SystemExit("The configured alias is not a private-key entry.")
 
-          csr_path = Path(os.environ["RUNNER_TEMP"]) / "nnbbot-signing-key-check.csr"
+          csr_path = temp_dir / "nnbbot-signing-key-check.csr"
           command([
               "keytool", "-certreq",
               "-keystore", os.environ["NNBBOT_VERIFY_KEYSTORE"],
-              "-storetype", os.environ["NNBBOT_VERIFY_STORE_TYPE"],
+              "-storetype", "PKCS12",
               "-storepass:env", "NNBBOT_STORE_PASSWORD",
               "-keypass:env", "NNBBOT_KEY_PASSWORD",
               "-alias", os.environ["NNBBOT_VERIFY_KEY_ALIAS"],
@@ -130,27 +150,45 @@ jobs:
           )
           with urllib.request.urlopen(request, timeout=30) as response:
               release = json.loads(response.read())
-          apk_asset = next((asset for asset in release.get("assets", []) if asset.get("name") == "NNBBot.apk"), None)
-          if not apk_asset:
-              raise SystemExit("Latest published release has no NNBBot.apk asset.")
 
-          download = urllib.request.Request(apk_asset["browser_download_url"], headers={"User-Agent": "NNBBot-signing-key-verifier"})
-          with urllib.request.urlopen(download, timeout=90) as response, temp_apk.open("wb") as output:
-              while chunk := response.read(1024 * 1024):
-                  output.write(chunk)
+          assets = {asset["name"]: asset["browser_download_url"] for asset in release.get("assets", [])}
+          if "NNBBot.apk" not in assets or "NNBBot-update.json" not in assets:
+              raise SystemExit("Latest published release must contain both NNBBot.apk and NNBBot-update.json.")
 
-          published_digest = sha256_from_apksigner(temp_apk)
+          download(assets["NNBBot-update.json"], temp_manifest)
+          manifest = json.loads(temp_manifest.read_text())
+          if manifest.get("tagName") != release.get("tag_name"):
+              raise SystemExit("Latest release tag and update manifest tagName do not match.")
+          if manifest.get("apkAsset") != "NNBBot.apk":
+              raise SystemExit("Update manifest apkAsset is not NNBBot.apk.")
+          if manifest.get("packageName") != "com.nbbot.debug":
+              raise SystemExit("Latest update manifest packageName is not com.nbbot.debug.")
+
+          download(assets["NNBBot.apk"], temp_apk)
+          apk_digest = hashlib.sha256(temp_apk.read_bytes()).hexdigest()
+          if apk_digest != str(manifest.get("sha256", "")).lower():
+              raise SystemExit("Latest published APK SHA-256 does not match its update manifest.")
+
+          published_package, published_version = package_and_version(temp_apk)
+          if published_package != manifest["packageName"]:
+              raise SystemExit("Latest published APK package ID does not match its update manifest.")
+          if published_version != manifest.get("versionCode"):
+              raise SystemExit("Latest published APK versionCode does not match its update manifest.")
+
+          published_digest = apk_signer_digest(temp_apk)
           if stored_digest != published_digest:
               raise SystemExit(
                   "Stored signing key does not match the latest published APK. "
                   "No key was changed and no release was created. Stop before attempting an update."
               )
 
-          print("PASS: the existing ANDROID_SIGNING_BUNDLE matches the latest published APK signer.")
+          print("PASS: current ANDROID_SIGNING_BUNDLE matches the latest published APK signer.")
+          print("Published tag: " + release["tag_name"])
+          print("Package/versionCode: " + published_package + "/" + str(published_version))
           print("Certificate SHA-256: " + published_digest)
           print("No new key was generated; no APK was built or published.")
           PY
 
       - name: Remove temporary key material
         if: always()
-        run: rm -f "$RUNNER_TEMP/nnbbot-existing-release.p12" "$RUNNER_TEMP/latest-published-NNBBot.apk" "$RUNNER_TEMP/nnbbot-signing-key-check.csr"
+        run: rm -f "$RUNNER_TEMP/nnbbot-existing-release.p12" "$RUNNER_TEMP/latest-published-NNBBot.apk" "$RUNNER_TEMP/latest-published-NNBBot-update.json" "$RUNNER_TEMP/nnbbot-signing-key-check.csr"

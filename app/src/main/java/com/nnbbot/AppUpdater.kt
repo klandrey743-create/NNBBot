@@ -92,7 +92,7 @@ object AppUpdater {
             if (!actualSha256.equals(expectedSha256, ignoreCase = true)) {
                 throw SecurityException("Контрольная сумма APK не совпала. Установка отменена.")
             }
-            val archiveVersion = verifyApk(context, partialApk)
+            val archiveVersion = verifyApk(context, partialApk, newVersionName)
             if (archiveVersion != newVersionCode) {
                 throw SecurityException("Версия APK не совпадает с манифестом релиза.")
             }
@@ -226,7 +226,7 @@ object AppUpdater {
         }
     }
 
-    private fun verifyApk(context: Activity, apk: File): Long {
+    private fun verifyApk(context: Activity, apk: File, expectedVersionName: String? = null): Long {
         val pm = context.packageManager
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             PackageManager.GET_SIGNING_CERTIFICATES
@@ -238,6 +238,9 @@ object AppUpdater {
             ?: throw SecurityException("Скачанный файл не является APK.")
         if (archive.packageName != context.packageName) {
             throw SecurityException("APK имеет другой идентификатор приложения.")
+        }
+        if (expectedVersionName != null && archive.versionName != expectedVersionName) {
+            throw SecurityException("Имя версии APK не совпадает с манифестом релиза.")
         }
 
         val installed = getPackageInfo(pm, context.packageName, flags)

@@ -70,6 +70,35 @@ class AppUpdaterTest {
         }
     }
 
+
+    @Test
+    fun rejectsStringOrUnsupportedSchemaTypes() {
+        val stringSchema = manifest().put("schemaVersion", "1")
+        assertThrows(IllegalArgumentException::class.java) {
+            UpdateManifestParser.parse(stringSchema, "build-123-1", "com.nbbot.debug")
+        }
+        val decimalSchema = manifest().put("schemaVersion", 1.0)
+        assertThrows(IllegalArgumentException::class.java) {
+            UpdateManifestParser.parse(decimalSchema, "build-123-1", "com.nbbot.debug")
+        }
+    }
+
+    @Test
+    fun rejectsStringFractionalAndOutOfRangeVersionCodes() {
+        val stringVersion = manifest().put("versionCode", "12345")
+        assertThrows(IllegalArgumentException::class.java) {
+            UpdateManifestParser.parse(stringVersion, "build-123-1", "com.nbbot.debug")
+        }
+        val fractionalVersion = manifest().put("versionCode", 12345.5)
+        assertThrows(IllegalArgumentException::class.java) {
+            UpdateManifestParser.parse(fractionalVersion, "build-123-1", "com.nbbot.debug")
+        }
+        val outOfRangeVersion = manifest().put("versionCode", Int.MAX_VALUE.toLong() + 1L)
+        assertThrows(IllegalArgumentException::class.java) {
+            UpdateManifestParser.parse(outOfRangeVersion, "build-123-1", "com.nbbot.debug")
+        }
+    }
+
     @Test
     fun rejectsMissingOrMismatchedReleaseTag() {
         assertThrows(SecurityException::class.java) {

@@ -40,8 +40,8 @@ Before creating an artifact, the workflow:
 2. Verifies the APK signature.
 3. Verifies package ID `com.nbbot.debug`.
 4. Verifies that the new `versionCode` exceeds the latest published manifest version.
-5. Verifies that the latest published APK and manifest agree on package ID and version.
-6. Compares the candidate signing-certificate SHA-256 set with the latest published APK. A mismatch fails closed unless the one-time migration input is explicitly enabled by an authorized maintainer after a separate user-approved migration decision.
+5. Validates the latest manifest schema, release tag, APK asset name, package ID, positive Android versionCode, non-empty versionName and SHA-256; then verifies the published APK's package/versionCode/versionName and file digest against that manifest.
+6. Compares the candidate signing-certificate SHA-256 set with the integrity-verified latest published APK. A mismatch fails closed unless the one-time migration input is explicitly enabled by an authorized maintainer after a separate user-approved migration decision.
 7. Generates `NNBBot-update.json` with the APK SHA-256, package, version and release tag.
 8. Uploads `NNBBot.apk` and `NNBBot-update.json` as the Actions artifact `NNBBot-signed-release-candidate` (14-day retention).
 
